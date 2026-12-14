@@ -1,0 +1,1 @@
+{"routes":[{"path":"/","title":"DERMINA — درمینا"},{"path":"/catalog","title":"فروشگاه"},{"path":"/product/:slug","title":"جزئیات محصول"},{"path":"/cart","title":"سبد خرید"},{"path":"/checkout","title":"ثبت سفارش"},{"path":"/order/:orderNumber","title":"تایید سفارش"},{"path":"/admin","title":"مدیریت فروشگاه"},{"path":"/404","title":"یافت نشد"}]}

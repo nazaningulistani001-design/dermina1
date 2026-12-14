@@ -1,0 +1,14 @@
+import { CheckCircle2, Copy, Phone, ShoppingBag } from "lucide-react";
+import { Link, useParams } from "wouter";
+import { Breadcrumbs, formatAFN, PageFrame } from "@/components/storefront";
+import { trpc } from "@/lib/trpc";
+
+export default function OrderConfirmation() {
+  const { orderNumber = "" } = useParams<{ orderNumber: string }>();
+  const accessToken = new URLSearchParams(window.location.search).get("token") ?? "";
+  const { data, isLoading } = trpc.orders.byNumber.useQuery({ orderNumber, accessToken }, { enabled: Boolean(orderNumber && accessToken) });
+  if (isLoading) return <PageFrame><main className="page-loading"><div className="loading-line" /></main></PageFrame>;
+  if (!data) return <PageFrame><main className="container not-found-content"><span className="eyebrow">شماره سفارش</span><h1>سفارشی با این شماره پیدا نشد.</h1><Link className="button button-primary" href="/">بازگشت به خانه</Link></main></PageFrame>;
+  const { order, items, zone } = data;
+  return <PageFrame><main><Breadcrumbs current="تایید سفارش" /><section className="container confirmation-page"><div className="confirmation-icon"><CheckCircle2 size={38} /></div><span className="eyebrow">سفارش با موفقیت ثبت شد</span><h1>ممنون از اعتماد شما.</h1><p className="confirmation-lede">سفارش شما در سیستم درمینا ثبت شد. شماره سفارش خود و پیوند امن این صفحه را برای پیگیری نگه دارید.</p><div className="order-number"><span>شماره سفارش</span><strong>{order.orderNumber}</strong><button className="icon-button" onClick={() => navigator.clipboard?.writeText(order.orderNumber)} aria-label="کپی شماره سفارش"><Copy size={17} /></button></div><div className="confirmation-grid"><div className="order-summary-card"><h2><ShoppingBag size={19} /> خلاصه سفارش</h2>{items.map((item, index) => <div className="checkout-item" key={`${item.productName}-${index}`}><span>{item.productName} <small>× {item.quantity}</small></span><strong>{formatAFN(item.lineTotal)}</strong></div>)}<div className="summary-line"><span>جمع محصولات</span><strong>{formatAFN(order.subtotal)}</strong></div><div className="summary-line"><span>هزینه ارسال</span><strong>{formatAFN(order.deliveryFee)}</strong></div><div className="summary-total"><span>مجموع</span><strong>{formatAFN(order.total)}</strong></div></div><div className="order-next-card"><h2>مرحله بعد</h2><p>تیم درمینا سفارش را بررسی می‌کند و برای هماهنگی تحویل با شما تماس خواهد گرفت.</p><div className="status-line"><span className="status-dot" /> وضعیت سفارش: {order.status}</div>{zone?.estimatedNote && <p className="muted">{zone.estimatedNote}</p>}<div className="contact-hint"><Phone size={17} /><span>اطلاعات تماس فروشگاه از پنل مدیریت قابل تنظیم است.</span></div></div></div><div className="confirmation-actions"><Link className="button button-primary" href="/catalog">ادامه خرید</Link><Link className="text-link" href="/">بازگشت به خانه</Link></div></section></main></PageFrame>;
+}
