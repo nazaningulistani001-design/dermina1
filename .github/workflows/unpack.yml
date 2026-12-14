@@ -1,0 +1,20 @@
+name: unpack
+on:
+  push:
+    paths: ["**.zip", ".github/workflows/unpack.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          zip=$(ls *.zip | head -n1)
+          unzip -q "$zip" -d /tmp/x
+          cp -a /tmp/x/DERMINA-WEBSITE/. .
+          rm -f -- *.zip
+          git add -A
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -m unpack
+          git push
