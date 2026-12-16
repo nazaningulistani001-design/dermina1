@@ -80,6 +80,9 @@ export function consumeRateLimit(key: string, limit: number, windowMs: number) {
 }
 
 export function getRequestAddress(req: { ip?: string; headers: Record<string, unknown> }) {
+  // Netlify puts the visitor's real address here; trusted only when running there.
+  const netlifyIp = process.env.TRUST_NETLIFY_IP === "1" ? req.headers["x-nf-client-connection-ip"] : undefined;
+  if (typeof netlifyIp === "string" && netlifyIp) return netlifyIp;
   return req.ip || (typeof req.headers["x-forwarded-for"] === "string" ? req.headers["x-forwarded-for"].split(",")[0]?.trim() : undefined) || "unknown";
 }
 

@@ -1,56 +1,115 @@
-import { ArrowLeft, Check, ChevronLeft, Menu, Search, ShoppingBag, Sparkles, Truck, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, Facebook, Heart, Instagram, Mail, MapPin, Menu, MessageCircle, Phone, Search, ShoppingBag, Sparkles, Truck, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useCart, type CartItem } from "@/lib/cart";
+import { trpc } from "@/lib/trpc";
+import { useWishlist } from "@/lib/wishlist";
 
 export const formatAFN = (value: number) => `${new Intl.NumberFormat("fa-AF").format(value)} افغانی`;
 
+/** Official contact details; the admin settings override them. */
+export function useContacts() {
+  const { data } = trpc.catalog.settings.useQuery();
+  const phone = data?.phone || "0773152926";
+  const whatsapp = data?.whatsapp || "0773152926";
+  const email = data?.email || "dermina.official@gmail.com";
+  const instagram = (data?.instagram || "dermina.official").replace(/^@/, "");
+  const facebook = data?.facebook || "DERMINA";
+  const international = whatsapp.replace(/\D/g, "").replace(/^0/, "93");
+  return { phone, whatsapp, email, instagram, facebook, whatsappUrl: `https://wa.me/${international}`, instagramUrl: `https://www.instagram.com/${encodeURIComponent(instagram)}/`, facebookUrl: /^https?:\/\//.test(facebook) ? facebook : `https://www.facebook.com/search/top?q=${encodeURIComponent(facebook)}` };
+}
+
+function StoreContacts() {
+  const c = useContacts();
+  return <div className="footer-contacts">
+    <a href={`tel:+${c.whatsappUrl.split("/").pop()}`}><Phone size={14} /> <bdi dir="ltr">{c.phone}</bdi></a>
+    <a href={c.whatsappUrl} target="_blank" rel="noreferrer"><MessageCircle size={14} /> واتساپ <bdi dir="ltr">{c.whatsapp}</bdi></a>
+    <a href={`mailto:${c.email}`}><Mail size={14} /> <bdi dir="ltr">{c.email}</bdi></a>
+    <span><MapPin size={14} /> کابل، افغانستان</span>
+  </div>;
+}
+
+export function SocialIcons() {
+  const c = useContacts();
+  return <div className="social-icons">
+    <a href={c.whatsappUrl} target="_blank" rel="noreferrer" aria-label="واتساپ"><MessageCircle size={18} /></a>
+    <a href={c.instagramUrl} target="_blank" rel="noreferrer" aria-label="اینستاگرام"><Instagram size={18} /></a>
+    <a href={c.facebookUrl} target="_blank" rel="noreferrer" aria-label="فیسبوک"><Facebook size={18} /></a>
+    <a href={`mailto:${c.email}`} aria-label="ایمیل"><Mail size={18} /></a>
+  </div>;
+}
+
 export function Logo({ compact = false }: { compact?: boolean }) {
   return <Link href="/" className="brand-lockup" aria-label="DERMINA — درمینا">
-    <span className="brand-mark"><span>د</span></span>
+    <img className="brand-mark" src="/brand/logo-mark.png" alt="" />
     <span className="brand-type"><strong>DERMINA</strong>{!compact && <small>درمینا</small>}</span>
   </Link>;
 }
 
 export function Header() {
   const [open, setOpen] = useState(false);
+  const [catsOpen, setCatsOpen] = useState(false);
   const [location, navigate] = useLocation();
   const { count } = useCart();
+  const wishlist = useWishlist();
+  const { data: categories = [] } = trpc.catalog.categories.useQuery();
   const [query, setQuery] = useState("");
+  const [debounced, setDebounced] = useState("");
+  const [focused, setFocused] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setDebounced(query.trim()), 280); return () => clearTimeout(timer); }, [query]);
+  useEffect(() => { const onScroll = () => setScrolled(window.scrollY > 24); onScroll(); window.addEventListener("scroll", onScroll, { passive: true }); return () => window.removeEventListener("scroll", onScroll); }, []);
+  useEffect(() => { setOpen(false); setCatsOpen(false); }, [location]);
+  const { data: suggestions = [] } = trpc.catalog.list.useQuery({ query: debounced }, { enabled: debounced.length >= 2 && focused });
   const submitSearch = (event: React.FormEvent) => {
     event.preventDefault();
     navigate(`/catalog${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ""}`);
+    setFocused(false);
     setOpen(false);
   };
-  return <header className="site-header">
-    <div className="announcement"><span>انتخاب‌های روشن برای مراقبت روزمره</span><span className="announcement-dot" /> <span>ارسال در کابل</span></div>
+  const close = () => { setOpen(false); setCatsOpen(false); };
+  return <header className={`site-header ${scrolled ? "is-scrolled" : ""}`}>
+    <div className="announcement"><Link href="/guide">اعتماد پیش از فروش</Link><span className="announcement-dot" /> <Link href="/shipping">ارسال در کابل</Link><span className="announcement-dot" /> <Link href="/track">پیگیری سفارش</Link></div>
     <div className="nav-shell container">
-      <button className="icon-button mobile-menu" onClick={() => setOpen(!open)} aria-label="باز کردن منو">{open ? <X size={22} /> : <Menu size={22} />}</button>
+      <button className="icon-button mobile-menu" onClick={() => setOpen(!open)} aria-label="باز کردن منو" aria-expanded={open}>{open ? <X size={22} /> : <Menu size={22} />}</button>
       <Logo />
       <nav className={`main-nav ${open ? "is-open" : ""}`} aria-label="ناوبری اصلی">
-        <Link href="/catalog" className={location === "/catalog" ? "active" : ""} onClick={() => setOpen(false)}>فروشگاه</Link>
-        <a href="/#categories" onClick={() => setOpen(false)}>دسته‌بندی‌ها</a>
-        <a href="/#our-promise" onClick={() => setOpen(false)}>درباره درمینا</a>
-        <a href="/#support" onClick={() => setOpen(false)}>پشتیبانی</a>
+        <Link href="/" className={location === "/" ? "active" : ""} onClick={close}>صفحه اصلی</Link>
+        <div className={`nav-drop ${catsOpen ? "open" : ""}`}>
+          <button type="button" className="nav-drop-button" aria-expanded={catsOpen} onClick={() => setCatsOpen(!catsOpen)}>دسته‌بندی‌ها <ChevronDown size={14} /></button>
+          <div className="mega-menu">
+            {categories.length ? categories.map((category: any) => <Link key={category.id} href={`/category/${category.slug}`} onClick={close}>{category.name}</Link>) : <span className="muted">به‌زودی</span>}
+          </div>
+        </div>
+        <Link href="/catalog" className={location === "/catalog" ? "active" : ""} onClick={close}>محصولات</Link>
+        <Link href="/about" className={location === "/about" ? "active" : ""} onClick={close}>درباره ما</Link>
+        <Link href="/contact" className={location === "/contact" ? "active" : ""} onClick={close}>تماس با ما</Link>
       </nav>
-      <form className="nav-search" onSubmit={submitSearch}>
+      <form className="nav-search" onSubmit={submitSearch} role="search">
         <Search size={17} />
-        <input value={query} onChange={event => setQuery(event.target.value)} placeholder="جست‌وجوی محصول" aria-label="جست‌وجوی محصول" />
+        <input value={query} onChange={event => setQuery(event.target.value)} onFocus={() => setFocused(true)} onBlur={() => setTimeout(() => setFocused(false), 160)} placeholder="جست‌وجوی محصول" aria-label="جست‌وجوی محصول" autoComplete="off" />
+        {query && <button type="button" className="search-clear" aria-label="پاک کردن" onClick={() => { setQuery(""); setDebounced(""); }}><X size={14} /></button>}
+        {focused && debounced.length >= 2 && <div className="search-suggest">
+          {suggestions.length ? suggestions.slice(0, 5).map((item: any) => <Link key={item.product.id} href={`/product/${item.product.slug}`} onClick={() => setFocused(false)}><span>{item.product.name}</span>{item.product.brand && <small>{item.product.brand}</small>}</Link>) : <span className="suggest-empty">محصولی یافت نشد.</span>}
+        </div>}
       </form>
+      <Link href="/wishlist" className="cart-link wish-link" aria-label="علاقه‌مندی‌ها"><Heart size={20} />{wishlist.ids.length > 0 && <b>{wishlist.ids.length}</b>}</Link>
       <Link href="/cart" className="cart-link" aria-label="سبد خرید"><ShoppingBag size={21} /><span>سبد</span>{count > 0 && <b>{count}</b>}</Link>
     </div>
   </header>;
 }
 
 export function Footer() {
+  const { data: categories = [] } = trpc.catalog.categories.useQuery();
   return <footer className="site-footer" id="support">
     <div className="container footer-grid">
-      <div><Logo /><p className="footer-lede">مراقبت آگاهانه، زیبایی سالم.<br />برای انتخاب‌های روزمره، با اطلاعات روشن.</p></div>
-      <div><p className="footer-label">راهنما</p><Link href="/catalog">فروشگاه</Link><a href="/#categories">دسته‌بندی‌ها</a><a href="/#our-promise">فلسفه درمینا</a></div>
-      <div><p className="footer-label">ارتباط با ما</p><p className="muted">اطلاعات تماس از پنل مدیریت قابل تنظیم است.</p><Link href="/admin">ورود مدیر فروشگاه</Link></div>
-      <div><p className="footer-label">اعتماد و سادگی</p><p className="muted">بدون ادعاهای اضافه؛ اطلاعات محصول فقط زمانی نمایش داده می‌شود که توسط فروشگاه تأیید شده باشد.</p></div>
+      <div><Logo /><p className="footer-lede">BEAUTY WITH TRUST.<br />زیبایی با اعتماد.<br />مراقبت آگاهانه، زیبایی سالم.</p></div>
+      <div><p className="footer-label">ارتباط با ما</p><StoreContacts /></div>
+      <div><p className="footer-label">دسته‌بندی‌ها</p>{categories.slice(0, 6).map((category: any) => <Link key={category.id} href={`/category/${category.slug}`}>{category.name}</Link>)}</div>
+      <div><p className="footer-label">لینک‌های مفید</p><Link href="/">صفحه اصلی</Link><Link href="/about">درباره ما</Link><Link href="/contact">تماس با ما</Link><Link href="/guide">راهنمای خرید</Link><Link href="/track">پیگیری سفارش</Link><Link href="/faq">پرسش‌های متداول</Link></div>
+      <div><p className="footer-label">سیاست‌ها</p><Link href="/privacy">حریم خصوصی</Link><Link href="/terms">شرایط و ضوابط</Link><Link href="/shipping">ارسال</Link><Link href="/returns">مرجوعی</Link><Link href="/payment">پرداخت</Link></div>
     </div>
-    <div className="container footer-bottom"><span>© {new Date().getFullYear()} DERMINA</span><span>ساخته‌شده برای خرید ساده‌تر در کابل</span></div>
+    <div className="container footer-bottom"><span>© 2026 DERMINA. All Rights Reserved.</span><SocialIcons /><Link href="/admin" className="footer-admin">ورود مدیر</Link></div>
   </footer>;
 }
 
@@ -64,6 +123,7 @@ export function SectionHeading({ eyebrow, title, body, action }: { eyebrow?: str
 
 export function ProductCard({ item }: { item: any }) {
   const { addItem } = useCart();
+  const wishlist = useWishlist();
   const product = item.product ?? item;
   const category = item.category;
   const image = item.images?.[0]?.url;
@@ -73,7 +133,9 @@ export function ProductCard({ item }: { item: any }) {
     <Link href={`/product/${product.slug}`} className="product-visual">
       {image ? <img src={image} alt={product.name} loading="lazy" /> : <div className="product-placeholder"><span>{product.name.slice(0, 1)}</span><small>DERMINA</small></div>}
       {product.quantityInStock < 1 && <span className="stock-pill">ناموجود</span>}
+      {product.quantityInStock > 0 && product.quantityInStock <= (product.minimumStockLevel ?? 0) && <span className="stock-pill limited">موجودی محدود</span>}
     </Link>
+    <button className={`wish-button ${wishlist.has(product.id) ? "active" : ""}`} aria-label={wishlist.has(product.id) ? "حذف از علاقه‌مندی‌ها" : "افزودن به علاقه‌مندی‌ها"} aria-pressed={wishlist.has(product.id)} onClick={() => wishlist.toggle(product.id)}><Heart size={17} /></button>
     <div className="product-card-body"><div className="product-meta"><span>{category?.name ?? "مراقبت روزمره"}</span>{product.brand && <span>{product.brand}</span>}</div>
       <Link href={`/product/${product.slug}`}><h3>{product.name}</h3></Link>
       {product.shortDescription && <p>{product.shortDescription}</p>}

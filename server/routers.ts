@@ -3,6 +3,7 @@ import { z } from "zod";
 import { COOKIE_NAME, PASSWORD_SESSION_COOKIE } from "@shared/const";
 import { getPasswordSessionCookieOptions, getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
+import { PAGE_SLUGS, createContactMessage, getFaq, getPage, listContactMessages, listEditableContent, markMessagesRead, saveFaq, savePage, type PageSlug } from "./content";
 import { adminProcedure, csrfProcedure, publicProcedure, router } from "./_core/trpc";
 import {
   adminDashboard,
@@ -25,6 +26,9 @@ import {
   updateOrder,
   updateProduct,
   updateSettings,
+  listBrands,
+  listProductsByIds,
+  trackOrder,
   upsertDeliveryZone,
 } from "./db";
 import { profitReport, supplierStatement } from "./reports";
@@ -33,6 +37,8 @@ import { categories, products } from "../drizzle/schema";
 import { getDb } from "./db";
 import { asc, eq } from "drizzle-orm";
 import { consumeRateLimit, getRequestAddress } from "./_core/security";
+import { dashboardInsights } from "./dashboard";
+import { IMAGE_PATH, saveImage, setProductImage } from "./images";
 import { createOpaqueToken, GENERIC_CREDENTIAL_ERROR, hashOpaqueToken, hashPassword, isPasswordAccountLocked, isPasswordSessionActive, isRecoveryTokenActive, nextPasswordFailure, PASSWORD_SESSION_TTL_MS, RECOVERY_TOKEN_TTL_MS, verifyPassword } from "./_core/passwordAuth";
 import * as passwordDb from "./db";
 
@@ -41,6 +47,7 @@ const id = z.number().int().positive();
 const quantity = z.number().int().positive().max(100_000);
 const requestKey = z.string().min(16).max(64);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const d = new Date(`${value}T00:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(value); }, "تاریخ معتبر نیست.");
+const imageUrl = z.union([z.string().url().max(1000), z.string().regex(IMAGE_PATH)]);
 const productPayload = z.object({
   categoryId: z.number().int().positive().nullable().optional(),
   name: z.string().trim().min(2).max(220),
@@ -60,13 +67,28 @@ const productPayload = z.object({
   ingredients: z.string().trim().max(10000).nullable().optional(),
   warnings: z.string().trim().max(10000).nullable().optional(),
   expiryDate: z.coerce.date().nullable().optional(),
-  imageUrls: z.array(z.string().url().max(1000)).max(8).default([]),
+  imageUrls: z.array(imageUrl).max(8).default([]),
 });
+
+// A partial update must never fill in defaults: that would silently reset stock, price or status.
+const productUpdate = z.object({
+  ...productPayload.shape,
+  costPrice: money,
+  quantityInStock: z.number().int().nonnegative(),
+  minimumStockLevel: z.number().int().nonnegative(),
+  status: z.enum(["active", "draft", "archived"]),
+  imageUrls: z.array(imageUrl).max(8),
+}).partial();
 
 export const appRouter = router({
   system: systemRouter,
   auth: router({
-    me: publicProcedure.query(opts => opts.ctx.user),
+    me: publicProcedure.query(opts => {
+      if (!opts.ctx.user) return null;
+      // Never send the password hash or lockout counters to the browser.
+      const { passwordHash, passwordFailedAttempts, passwordLockedUntil, ...safeUser } = opts.ctx.user;
+      return safeUser;
+    }),
     logout: csrfProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
@@ -75,7 +97,7 @@ export const appRouter = router({
       ctx.res.clearCookie(PASSWORD_SESSION_COOKIE, { ...getPasswordSessionCookieOptions(ctx.req), maxAge: -1 });
       return { success: true } as const;
     }),
-    passwordLogin: csrfProcedure.input(z.object({ username: z.string().trim().min(3).max(120), password: z.string().min(8).max(200) })).mutation(async ({ input, ctx }) => {
+    passwordLogin: csrfProcedure.input(z.object({ username: z.string().trim().min(3).max(120), password: z.string().min(8).max(200), remember: z.boolean().default(true) })).mutation(async ({ input, ctx }) => {
       const username = input.username.toLowerCase();
       const sourceThrottle = consumeRateLimit(`password-login:source:${getRequestAddress(ctx.req)}`, 10, 60_000);
       const accountThrottle = consumeRateLimit(`password-login:account:${username}`, 5, 15 * 60_000);
@@ -91,6 +113,18 @@ export const appRouter = router({
       const token = createOpaqueToken();
       await passwordDb.createPasswordSession(user.id, hashOpaqueToken(token), new Date(Date.now() + PASSWORD_SESSION_TTL_MS));
       await passwordDb.updatePasswordUser(user.id, { passwordFailedAttempts: 0, passwordLockedUntil: null, lastSignedIn: new Date() });
+      ctx.res.cookie(PASSWORD_SESSION_COOKIE, token, { ...getPasswordSessionCookieOptions(ctx.req), ...(input.remember ? { maxAge: PASSWORD_SESSION_TTL_MS } : {}) });
+      return { success: true } as const;
+    }),
+    changePassword: adminProcedure.input(z.object({ currentPassword: z.string().min(8).max(200), newPassword: z.string().min(12).max(200) })).mutation(async ({ input, ctx }) => {
+      const throttle = consumeRateLimit(`password-change:${ctx.user.id}`, 5, 15 * 60_000);
+      if (!throttle.allowed) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "تلاش زیاد بود. چند دقیقه بعد امتحان کنید." });
+      const user = ctx.user.username ? await passwordDb.getUserByUsername(ctx.user.username) : undefined;
+      if (!user || !(await verifyPassword(input.currentPassword, user.passwordHash))) throw new TRPCError({ code: "BAD_REQUEST", message: "رمز فعلی درست نیست." });
+      await passwordDb.updatePasswordUser(user.id, { passwordHash: await hashPassword(input.newPassword), passwordFailedAttempts: 0, passwordLockedUntil: null });
+      await passwordDb.revokePasswordSessionsForUser(user.id);
+      const token = createOpaqueToken();
+      await passwordDb.createPasswordSession(user.id, hashOpaqueToken(token), new Date(Date.now() + PASSWORD_SESSION_TTL_MS));
       ctx.res.cookie(PASSWORD_SESSION_COOKIE, token, { ...getPasswordSessionCookieOptions(ctx.req), maxAge: PASSWORD_SESSION_TTL_MS });
       return { success: true } as const;
     }),
@@ -125,6 +159,7 @@ export const appRouter = router({
     list: publicProcedure.input(z.object({
       query: z.string().optional(),
       categorySlug: z.string().optional(),
+      brand: z.string().max(160).optional(),
       minPrice: z.number().int().nonnegative().optional(),
       maxPrice: z.number().int().nonnegative().optional(),
       inStock: z.boolean().optional(),
@@ -132,6 +167,8 @@ export const appRouter = router({
     }).optional()).query(({ input }) => listProducts(input ?? {})),
     bySlug: publicProcedure.input(z.object({ slug: z.string().min(1) })).query(({ input }) => getProductBySlug(input.slug)),
     deliveryZones: publicProcedure.query(() => listDeliveryZones()),
+    brands: publicProcedure.query(() => listBrands()),
+    byIds: publicProcedure.input(z.object({ ids: z.array(z.number().int().positive()).max(60) })).query(({ input }) => listProductsByIds(input.ids)),
   }),
   orders: router({
     create: csrfProcedure.input(z.object({
@@ -152,6 +189,11 @@ export const appRouter = router({
         throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "ثبت سفارش ممکن نشد." });
       }
     }),
+    track: publicProcedure.input(z.object({ orderNumber: z.string().trim().min(6).max(32), phone: z.string().trim().min(7).max(40) })).query(async ({ input, ctx }) => {
+      const throttle = consumeRateLimit(`order-track:${getRequestAddress(ctx.req)}`, 8, 60_000);
+      if (!throttle.allowed) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "تعداد تلاش‌ها زیاد است. چند لحظه بعد دوباره امتحان کنید." });
+      return trackOrder(input.orderNumber, input.phone);
+    }),
     byNumber: publicProcedure.input(z.object({ orderNumber: z.string().trim().min(6).max(32), accessToken: z.string().min(32).max(128) })).query(async ({ input, ctx }) => {
       const throttle = consumeRateLimit(`order-lookup:${getRequestAddress(ctx.req)}`, 20, 60_000);
       if (!throttle.allowed) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "تعداد تلاش‌ها زیاد است. چند لحظه بعد دوباره امتحان کنید." });
@@ -160,7 +202,29 @@ export const appRouter = router({
       return result;
     }),
   }),
+  content: router({
+    page: publicProcedure.input(z.object({ slug: z.enum(PAGE_SLUGS as [PageSlug, ...PageSlug[]]) })).query(({ input }) => getPage(input.slug)),
+    faq: publicProcedure.query(() => getFaq()),
+  }),
+  contact: router({
+    submit: csrfProcedure.input(z.object({
+      name: z.string().trim().min(2).max(160),
+      phone: z.string().trim().min(5).max(40),
+      subject: z.string().trim().min(2).max(200),
+      message: z.string().trim().min(5).max(3000),
+    })).mutation(async ({ input, ctx }) => {
+      const throttle = consumeRateLimit(`contact:${getRequestAddress(ctx.req)}`, 5, 10 * 60_000);
+      if (!throttle.allowed) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "پیام‌های زیادی فرستاده شده است. کمی بعد دوباره امتحان کنید." });
+      await createContactMessage(input);
+      return { success: true } as const;
+    }),
+  }),
   admin: router({
+    content: adminProcedure.query(() => listEditableContent()),
+    savePage: adminProcedure.input(z.object({ slug: z.enum(PAGE_SLUGS as [PageSlug, ...PageSlug[]]), title: z.string().trim().min(2).max(200), body: z.string().trim().min(10).max(20000) })).mutation(async ({ input, ctx }) => { await savePage(input.slug, input, ctx.user.id); return { success: true } as const; }),
+    saveFaq: adminProcedure.input(z.object({ items: z.array(z.object({ q: z.string().trim().min(2).max(300), a: z.string().trim().min(2).max(3000) })).min(1).max(40) })).mutation(async ({ input, ctx }) => { await saveFaq(input.items, ctx.user.id); return { success: true } as const; }),
+    messages: adminProcedure.query(() => listContactMessages()),
+    markMessagesRead: adminProcedure.input(z.object({ ids: z.array(z.number().int().positive()).min(1).max(200) })).mutation(async ({ input }) => { await markMessagesRead(input.ids); return { success: true } as const; }),
     setPasswordCredentials: adminProcedure.input(z.object({ username: z.string().trim().min(3).max(120).regex(/^[a-zA-Z0-9._-]+$/), password: z.string().min(12).max(200) })).mutation(async ({ input, ctx }) => {
       const normalized = input.username.toLowerCase();
       const existing = await passwordDb.getUserByUsername(normalized);
@@ -178,12 +242,15 @@ export const appRouter = router({
     paySupplier: adminProcedure.input(z.object({ supplierId: id, amount: z.number().int().positive().max(2_000_000_000), note: z.string().trim().max(240).optional(), requestKey })).mutation(({ input, ctx }) => paySupplier(input, ctx.user.id)),
     returnToSupplier: adminProcedure.input(z.object({ batchId: id, quantity, note: z.string().trim().max(240).optional(), requestKey })).mutation(({ input, ctx }) => returnToSupplier(input, ctx.user.id)),
     products: adminProcedure.query(() => adminListProducts()),
+    insights: adminProcedure.query(() => dashboardInsights()),
+    uploadImage: adminProcedure.input(z.object({ dataUrl: z.string().max(600_000) })).mutation(({ input, ctx }) => saveImage(input.dataUrl, ctx.user.id)),
+    setProductImage: adminProcedure.input(z.object({ id, imageUrl })).mutation(({ input, ctx }) => setProductImage(input.id, input.imageUrl, ctx.user.id)),
     createProduct: adminProcedure.input(productPayload).mutation(async ({ input, ctx }) => {
       const { imageUrls, ...payload } = input;
       const created = await createProduct({ ...payload, slug: payload.slug || slugify(payload.name) }, imageUrls, ctx.user.id);
       return created;
     }),
-    updateProduct: adminProcedure.input(productPayload.partial().extend({ id: z.number().int().positive() })).mutation(async ({ input, ctx }) => {
+    updateProduct: adminProcedure.input(productUpdate.extend({ id: z.number().int().positive() })).mutation(async ({ input, ctx }) => {
       const { id, imageUrls, ...payload } = input;
       await updateProduct(id, payload, imageUrls, ctx.user.id);
       return { success: true };

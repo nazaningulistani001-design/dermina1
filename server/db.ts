@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, gt, isNull, like, lte, or, sql, sum } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, gt, inArray, isNull, like, lte, or, sql, sum } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 import {
@@ -37,18 +37,19 @@ import { allocateBatches, releaseAllocations, trimBatchesToStock } from "./batch
 // Netlify closes outbound connections after 60 s of silence, so it sets a lower value.
 const IDLE_TIMEOUT_MS = Number(process.env.DB_IDLE_TIMEOUT_MS) || 240_000;
 const CONNECTION_LOST_CODES = new Set(["PROTOCOL_CONNECTION_LOST", "ECONNRESET", "EPIPE"]);
+/** [English key used in the web address, Persian name shown to customers] */
 const DEFAULT_CATEGORIES = [
-  "Skin Care",
-  "Hair Care",
-  "Body Care",
-  "Personal Hygiene",
-  "Oral Care",
-  "Makeup",
-  "Nail Care",
-  "Baby Care",
-  "Men's Grooming",
-  "Special Hygiene",
-];
+  ["Skin Care", "مراقبت پوست"],
+  ["Hair Care", "مراقبت مو"],
+  ["Body Care", "مراقبت بدن"],
+  ["Personal Hygiene", "بهداشت شخصی"],
+  ["Oral Care", "دهان و دندان"],
+  ["Makeup", "آرایش"],
+  ["Nail Care", "مراقبت ناخن"],
+  ["Baby Care", "مراقبت کودک"],
+  ["Men's Grooming", "مراقبت آقایان"],
+  ["Special Hygiene", "بهداشت ویژه"],
+] as const;
 
 function isConnectionLost(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
@@ -136,9 +137,9 @@ export async function ensureDefaults() {
   if (!db) return;
   const existing = await db.select({ id: categories.id }).from(categories).limit(1);
   if (existing.length === 0) {
-    await db.insert(categories).values(DEFAULT_CATEGORIES.map((name, index) => ({
+    await db.insert(categories).values(DEFAULT_CATEGORIES.map(([key, name], index) => ({
       name,
-      slug: slugify(name),
+      slug: slugify(key),
       sortOrder: index,
       isActive: true,
     })));
@@ -150,7 +151,7 @@ export async function ensureDefaults() {
     ["phone", ""],
     ["whatsapp", ""],
     ["instagram", ""],
-    ["payment_methods", "Cash on delivery, Manual payment confirmation"],
+    ["payment_methods", "Cash on delivery"],
   ] as const;
   const existingSettings = new Set((await db.select({ settingKey: storeSettings.settingKey }).from(storeSettings)).map(row => row.settingKey));
   const missingSettings = defaultSettings
@@ -174,7 +175,7 @@ export async function listCategories() {
   return db.select().from(categories).where(eq(categories.isActive, true)).orderBy(asc(categories.sortOrder), asc(categories.name));
 }
 
-export async function listProducts(filters: { query?: string; categorySlug?: string; minPrice?: number; maxPrice?: number; inStock?: boolean; sort?: "newest" | "price_asc" | "price_desc" }) {
+export async function listProducts(filters: { query?: string; categorySlug?: string; brand?: string; minPrice?: number; maxPrice?: number; inStock?: boolean; sort?: "newest" | "price_asc" | "price_desc" }) {
   const db = await getDb();
   if (!db) return [];
   const conditions = [eq(products.status, "active")];
@@ -185,6 +186,7 @@ export async function listProducts(filters: { query?: string; categorySlug?: str
   if (filters.minPrice !== undefined) conditions.push(gte(sql`COALESCE(${products.salePrice}, ${products.sellingPrice})`, filters.minPrice));
   if (filters.maxPrice !== undefined) conditions.push(lte(sql`COALESCE(${products.salePrice}, ${products.sellingPrice})`, filters.maxPrice));
   if (filters.inStock) conditions.push(gte(products.quantityInStock, 1));
+  if (filters.brand) conditions.push(eq(products.brand, filters.brand));
   if (filters.query) {
     const q = `%${normalizeSearch(filters.query)}%`;
     conditions.push(or(like(products.name, q), like(products.brand, q), like(products.shortDescription, q))!);
@@ -194,9 +196,18 @@ export async function listProducts(filters: { query?: string; categorySlug?: str
     : filters.sort === "price_desc"
       ? desc(sql`COALESCE(${products.salePrice}, ${products.sellingPrice})`)
       : desc(products.createdAt);
-  return db.select({ product: products, category: categories }).from(products)
+  const rows = await db.select({ product: products, category: categories }).from(products)
     .leftJoin(categories, eq(products.categoryId, categories.id))
     .where(and(...conditions)).orderBy(orderBy);
+  return withImages(db, rows);
+}
+
+/** Adds each product's photos, which the product cards need. */
+async function withImages<T extends { product: { id: number } }>(db: NonNullable<Awaited<ReturnType<typeof getDb>>>, rows: T[]) {
+  if (!rows.length) return rows.map(row => ({ ...row, images: [] as Array<{ url: string }> }));
+  const found = await db.select({ productId: productImages.productId, url: productImages.url }).from(productImages)
+    .where(inArray(productImages.productId, rows.map(row => row.product.id))).orderBy(asc(productImages.sortOrder));
+  return rows.map(row => ({ ...row, images: found.filter(image => image.productId === row.product.id) }));
 }
 
 export async function getProductBySlug(slug: string) {
@@ -213,14 +224,14 @@ export async function getProductBySlug(slug: string) {
       .where(and(eq(products.categoryId, rows[0].category.id), eq(products.status, "active")))
       .orderBy(desc(products.createdAt)).limit(4)
     : [];
-  return { ...rows[0], images, related };
+  return { ...rows[0], images, related: await withImages(db, related) };
 }
 
 export async function getPublicSettings() {
   const db = await getDb();
   if (!db) return {};
   const rows = await db.select().from(storeSettings);
-  const publicKeys = new Set(["store_name", "store_slogan", "currency", "phone", "whatsapp", "instagram", "payment_methods"]);
+  const publicKeys = new Set(["store_name", "store_slogan", "currency", "phone", "whatsapp", "instagram", "email", "facebook", "payment_methods"]);
   return Object.fromEntries(rows.filter(row => publicKeys.has(row.settingKey)).map(row => [row.settingKey, row.settingValue ?? ""]));
 }
 
@@ -370,7 +381,9 @@ export async function adminDashboard() {
 export async function adminListProducts() {
   const db = await getDb();
   if (!db) return [];
-  return db.select({ product: products, category: categories }).from(products).leftJoin(categories, eq(products.categoryId, categories.id)).orderBy(desc(products.updatedAt));
+  const rows = await db.select({ product: products, category: categories }).from(products).leftJoin(categories, eq(products.categoryId, categories.id)).orderBy(desc(products.updatedAt));
+  const images = await db.select({ productId: productImages.productId, url: productImages.url }).from(productImages).orderBy(asc(productImages.sortOrder));
+  return rows.map(row => ({ ...row, imageUrl: images.find(image => image.productId === row.product.id)?.url ?? null }));
 }
 
 export async function adminListOrders() {
@@ -584,4 +597,42 @@ export async function completePasswordRecovery(tokenHash: string, passwordHash: 
     await tx.update(passwordSessions).set({ revokedAt: now }).where(and(eq(passwordSessions.userId, token.userId), isNull(passwordSessions.revokedAt)));
     return true;
   });
+}
+
+/** Brands of active products, for the shop filter. */
+export async function listBrands() {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db.selectDistinct({ brand: products.brand }).from(products).where(eq(products.status, "active")).orderBy(asc(products.brand));
+  return rows.map(row => row.brand).filter((brand): brand is string => Boolean(brand));
+}
+
+/** Active products by id, for the wishlist (the ids live in the visitor's browser). */
+export async function listProductsByIds(ids: number[]) {
+  const db = await getDb();
+  if (!db || !ids.length) return [];
+  const rows = await db.select({ product: products, category: categories }).from(products)
+    .leftJoin(categories, eq(products.categoryId, categories.id))
+    .where(and(eq(products.status, "active"), inArray(products.id, ids.slice(0, 60))));
+  return withImages(db, rows);
+}
+
+const lastDigits = (value: string) => value.replace(/\D/g, "").slice(-9);
+
+/** Order tracking: the order number alone is not enough, the buyer's phone must match too. */
+export async function trackOrder(orderNumber: string, phone: string) {
+  const db = await getDb();
+  if (!db) return null;
+  const row = (await db.select({ order: orders, zone: deliveryZones, customerPhone: customers.phone }).from(orders)
+    .innerJoin(customers, eq(orders.customerId, customers.id))
+    .leftJoin(deliveryZones, eq(orders.deliveryZoneId, deliveryZones.id))
+    .where(eq(orders.orderNumber, orderNumber)).limit(1))[0];
+  const wanted = lastDigits(phone);
+  if (!row || wanted.length < 7 || lastDigits(row.customerPhone) !== wanted) return null;
+  const items = await db.select().from(orderItems).where(eq(orderItems.orderId, row.order.id));
+  return toPublicOrderView(
+    row.order,
+    items.map(item => ({ productName: item.productName, quantity: item.quantity, unitPrice: item.unitPrice, lineTotal: item.lineTotal })),
+    row.zone ? { name: row.zone.name, estimatedNote: row.zone.estimatedNote } : null,
+  );
 }

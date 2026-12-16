@@ -43,6 +43,34 @@
       "when": 1797077439213,
       "tag": "0005_supplier_batch_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1797310182044,
+      "tag": "0006_uploaded_images",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "5",
+      "when": 1797310864939,
+      "tag": "0007_persian_categories",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "5",
+      "when": 1797329238959,
+      "tag": "0008_contact_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "5",
+      "when": 1797406943375,
+      "tag": "0009_cod_only_payment",
+      "breakpoints": true
     }
   ]
 }

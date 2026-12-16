@@ -4,6 +4,7 @@ import {
   decimal,
   index,
   int,
+  mediumtext,
   mysqlEnum,
   mysqlTable,
   primaryKey,
@@ -271,3 +272,23 @@ export type Category = typeof categories.$inferSelect;
 export type Order = typeof orders.$inferSelect;
 export type OrderItem = typeof orderItems.$inferSelect;
 export type DeliveryZone = typeof deliveryZones.$inferSelect;
+
+/** Product photos uploaded from the admin panel (kept in the database: no external file service). */
+export const uploadedImages = mysqlTable("uploaded_images", {
+  id: int("id").autoincrement().primaryKey(),
+  publicId: varchar("publicId", { length: 40 }).notNull(),
+  mime: varchar("mime", { length: 40 }).notNull(),
+  data: mediumtext("data").notNull(),
+  createdByUserId: int("createdByUserId"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => ({ publicIdIdx: uniqueIndex("uploaded_images_public_id_idx").on(table.publicId) }));
+
+export const contactMessages = mysqlTable("contact_messages", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 160 }).notNull(),
+  phone: varchar("phone", { length: 40 }).notNull(),
+  subject: varchar("subject", { length: 200 }).notNull(),
+  message: text("message").notNull(),
+  status: mysqlEnum("messageStatus", ["new", "read"]).default("new").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => ({ statusIdx: index("contact_messages_status_idx").on(table.status) }));
