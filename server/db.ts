@@ -636,3 +636,25 @@ export async function trackOrder(orderNumber: string, phone: string) {
     row.zone ? { name: row.zone.name, estimatedNote: row.zone.estimatedNote } : null,
   );
 }
+
+/**
+ * Best sellers, counted on the server from delivered orders only (cancelled, pending and unfinished orders never count)
+ * and only for real products. Until at least 4 real products have sales, a clearly labelled sample selection is returned.
+ */
+export async function getBestSellers() {
+  const db = await getDb();
+  if (!db) return { mode: "sample" as const, items: [] };
+  const sold = await db.select({ productId: orderItems.productId, units: sum(orderItems.quantity).mapWith(Number) }).from(orderItems)
+    .innerJoin(orders, eq(orderItems.orderId, orders.id)).innerJoin(products, eq(orderItems.productId, products.id))
+    .where(and(eq(orders.status, "delivered"), eq(products.status, "active"), eq(products.isDemo, false)))
+    .groupBy(orderItems.productId).orderBy(desc(sum(orderItems.quantity))).limit(10);
+  const base = () => db.select({ product: products, category: categories }).from(products).leftJoin(categories, eq(products.categoryId, categories.id));
+  if (sold.length >= 4) {
+    const rows = await base().where(and(eq(products.status, "active"), inArray(products.id, sold.map(row => row.productId))));
+    const order = new Map(sold.map((row, index) => [row.productId, index]));
+    rows.sort((a, b) => (order.get(a.product.id) ?? 0) - (order.get(b.product.id) ?? 0));
+    return { mode: "real" as const, items: await withImages(db, rows) };
+  }
+  const rows = await base().where(and(eq(products.status, "active"), gte(products.quantityInStock, 1))).orderBy(asc(products.id)).limit(10);
+  return { mode: "sample" as const, items: await withImages(db, rows) };
+}

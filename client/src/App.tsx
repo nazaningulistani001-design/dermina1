@@ -11,7 +11,7 @@ import Cart from "./pages/Cart";
 import Checkout from "./pages/Checkout";
 import OrderConfirmation from "./pages/OrderConfirmation";
 import Admin from "./pages/Admin";
-import { ContactPage, ContentPage, FaqPage, TrackPage, WishlistPage } from "./pages/Info";
+import { DoctorPage, ContactPage, ContentPage, FaqPage, TrackPage, WishlistPage } from "./pages/Info";
 import { CartProvider } from "./lib/cart";
 
 function Router() {
@@ -30,6 +30,7 @@ function Router() {
     <Route path="/returns">{() => <ContentPage slug="returns" description="سیاست تعویض و مرجوعی DERMINA." />}</Route>
     <Route path="/payment">{() => <ContentPage slug="payment" description="سیاست پرداخت DERMINA: پرداخت نقدی هنگام تحویل." />}</Route>
     <Route path="/guide">{() => <ContentPage slug="guide" description="راهنمای خرید از DERMINA." />}</Route>
+    <Route path="/doctor" component={DoctorPage} />
     <Route path="/faq" component={FaqPage} />
     <Route path="/contact" component={ContactPage} />
     <Route path="/track" component={TrackPage} />

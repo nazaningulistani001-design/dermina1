@@ -3,6 +3,7 @@ import { z } from "zod";
 import { COOKIE_NAME, PASSWORD_SESSION_COOKIE } from "@shared/const";
 import { getPasswordSessionCookieOptions, getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
+import { addReview, deleteReview, demoStatus, listAllReviews, listPublishedReviews, removeDemo, seedDemo, setReviewStatus } from "./demo";
 import { PAGE_SLUGS, createContactMessage, getFaq, getPage, listContactMessages, listEditableContent, markMessagesRead, saveFaq, savePage, type PageSlug } from "./content";
 import { adminProcedure, csrfProcedure, publicProcedure, router } from "./_core/trpc";
 import {
@@ -27,6 +28,7 @@ import {
   updateProduct,
   updateSettings,
   listBrands,
+  getBestSellers,
   listProductsByIds,
   trackOrder,
   upsertDeliveryZone,
@@ -168,6 +170,8 @@ export const appRouter = router({
     bySlug: publicProcedure.input(z.object({ slug: z.string().min(1) })).query(({ input }) => getProductBySlug(input.slug)),
     deliveryZones: publicProcedure.query(() => listDeliveryZones()),
     brands: publicProcedure.query(() => listBrands()),
+    bestSellers: publicProcedure.query(() => getBestSellers()),
+    reviews: publicProcedure.query(() => listPublishedReviews()),
     byIds: publicProcedure.input(z.object({ ids: z.array(z.number().int().positive()).max(60) })).query(({ input }) => listProductsByIds(input.ids)),
   }),
   orders: router({
@@ -221,6 +225,13 @@ export const appRouter = router({
   }),
   admin: router({
     content: adminProcedure.query(() => listEditableContent()),
+    demoStatus: adminProcedure.query(() => demoStatus()),
+    demoSeed: adminProcedure.mutation(({ ctx }) => seedDemo(ctx.user.id)),
+    demoRemove: adminProcedure.input(z.object({ confirm: z.literal(true) })).mutation(({ ctx }) => removeDemo(ctx.user.id)),
+    reviews: adminProcedure.query(() => listAllReviews()),
+    addReview: adminProcedure.input(z.object({ displayName: z.string().trim().min(2).max(120), rating: z.number().int().min(1).max(5), body: z.string().trim().min(5).max(1000) })).mutation(async ({ input, ctx }) => { await addReview(input, ctx.user.id); return { success: true } as const; }),
+    setReviewStatus: adminProcedure.input(z.object({ id: z.number().int().positive(), status: z.enum(["published", "hidden"]) })).mutation(async ({ input, ctx }) => { await setReviewStatus(input.id, input.status, ctx.user.id); return { success: true } as const; }),
+    deleteReview: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ input, ctx }) => { await deleteReview(input.id, ctx.user.id); return { success: true } as const; }),
     savePage: adminProcedure.input(z.object({ slug: z.enum(PAGE_SLUGS as [PageSlug, ...PageSlug[]]), title: z.string().trim().min(2).max(200), body: z.string().trim().min(10).max(20000) })).mutation(async ({ input, ctx }) => { await savePage(input.slug, input, ctx.user.id); return { success: true } as const; }),
     saveFaq: adminProcedure.input(z.object({ items: z.array(z.object({ q: z.string().trim().min(2).max(300), a: z.string().trim().min(2).max(3000) })).min(1).max(40) })).mutation(async ({ input, ctx }) => { await saveFaq(input.items, ctx.user.id); return { success: true } as const; }),
     messages: adminProcedure.query(() => listContactMessages()),

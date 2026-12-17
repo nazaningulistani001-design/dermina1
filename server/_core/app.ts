@@ -24,7 +24,7 @@ export function createApp() {
   app.get("/robots.txt", (_req, res) => res.type("text/plain").send("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n"));
   app.get("/sitemap.xml", (req, res) => {
     const origin = `${req.protocol}://${req.get("host")}`;
-    const urls = ["/", "/catalog", "/about", "/contact", "/faq", "/track", "/guide", "/privacy", "/terms", "/shipping", "/returns", "/payment"].map(path => `<url><loc>${origin}${path}</loc></url>`).join("");
+    const urls = ["/", "/catalog", "/about", "/doctor", "/contact", "/faq", "/track", "/guide", "/privacy", "/terms", "/shipping", "/returns", "/payment"].map(path => `<url><loc>${origin}${path}</loc></url>`).join("");
     res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`);
   });
   app.get("/api/platform/config.js", (_req, res) => {

@@ -14,9 +14,9 @@ export function useContacts() {
   const whatsapp = data?.whatsapp || "0773152926";
   const email = data?.email || "dermina.official@gmail.com";
   const instagram = (data?.instagram || "dermina.official").replace(/^@/, "");
-  const facebook = data?.facebook || "DERMINA";
+  const facebook = data?.facebook || "";
   const international = whatsapp.replace(/\D/g, "").replace(/^0/, "93");
-  return { phone, whatsapp, email, instagram, facebook, whatsappUrl: `https://wa.me/${international}`, instagramUrl: `https://www.instagram.com/${encodeURIComponent(instagram)}/`, facebookUrl: /^https?:\/\//.test(facebook) ? facebook : `https://www.facebook.com/search/top?q=${encodeURIComponent(facebook)}` };
+  return { phone, whatsapp, email, instagram, facebook, whatsappUrl: `https://wa.me/${international}`, instagramUrl: `https://www.instagram.com/${encodeURIComponent(instagram)}/`, facebookUrl: /^https?:\/\//.test(facebook) ? facebook : "" };
 }
 
 function StoreContacts() {
@@ -34,7 +34,7 @@ export function SocialIcons() {
   return <div className="social-icons">
     <a href={c.whatsappUrl} target="_blank" rel="noreferrer" aria-label="واتساپ"><MessageCircle size={18} /></a>
     <a href={c.instagramUrl} target="_blank" rel="noreferrer" aria-label="اینستاگرام"><Instagram size={18} /></a>
-    <a href={c.facebookUrl} target="_blank" rel="noreferrer" aria-label="فیسبوک"><Facebook size={18} /></a>
+    {c.facebookUrl && <a href={c.facebookUrl} target="_blank" rel="noreferrer" aria-label="فیسبوک"><Facebook size={18} /></a>}
     <a href={`mailto:${c.email}`} aria-label="ایمیل"><Mail size={18} /></a>
   </div>;
 }
@@ -82,6 +82,7 @@ export function Header() {
           </div>
         </div>
         <Link href="/catalog" className={location === "/catalog" ? "active" : ""} onClick={close}>محصولات</Link>
+        <Link href="/doctor" className={location === "/doctor" ? "active" : ""} onClick={close}>مشاوره داکتر</Link>
         <Link href="/about" className={location === "/about" ? "active" : ""} onClick={close}>درباره ما</Link>
         <Link href="/contact" className={location === "/contact" ? "active" : ""} onClick={close}>تماس با ما</Link>
       </nav>
@@ -103,13 +104,13 @@ export function Footer() {
   const { data: categories = [] } = trpc.catalog.categories.useQuery();
   return <footer className="site-footer" id="support">
     <div className="container footer-grid">
-      <div><Logo /><p className="footer-lede">BEAUTY WITH TRUST.<br />زیبایی با اعتماد.<br />مراقبت آگاهانه، زیبایی سالم.</p></div>
+      <div><Logo /><p className="footer-lede"><span dir="ltr" className="ltr-line">BEAUTY WITH TRUST.</span><br />زیبایی با اعتماد.<br />مراقبت آگاهانه، زیبایی سالم.</p></div>
       <div><p className="footer-label">ارتباط با ما</p><StoreContacts /></div>
       <div><p className="footer-label">دسته‌بندی‌ها</p>{categories.slice(0, 6).map((category: any) => <Link key={category.id} href={`/category/${category.slug}`}>{category.name}</Link>)}</div>
-      <div><p className="footer-label">لینک‌های مفید</p><Link href="/">صفحه اصلی</Link><Link href="/about">درباره ما</Link><Link href="/contact">تماس با ما</Link><Link href="/guide">راهنمای خرید</Link><Link href="/track">پیگیری سفارش</Link><Link href="/faq">پرسش‌های متداول</Link></div>
+      <div><p className="footer-label">لینک‌های مفید</p><Link href="/">صفحه اصلی</Link><Link href="/about">درباره ما</Link><Link href="/contact">تماس با ما</Link><Link href="/guide">راهنمای خرید</Link><Link href="/doctor">مشاوره داکتر</Link><Link href="/track">پیگیری سفارش</Link><Link href="/faq">پرسش‌های متداول</Link></div>
       <div><p className="footer-label">سیاست‌ها</p><Link href="/privacy">حریم خصوصی</Link><Link href="/terms">شرایط و ضوابط</Link><Link href="/shipping">ارسال</Link><Link href="/returns">مرجوعی</Link><Link href="/payment">پرداخت</Link></div>
     </div>
-    <div className="container footer-bottom"><span>© 2026 DERMINA. All Rights Reserved.</span><SocialIcons /><Link href="/admin" className="footer-admin">ورود مدیر</Link></div>
+    <div className="container footer-bottom"><span dir="ltr">© 2026 DERMINA. All Rights Reserved.</span><SocialIcons /><Link href="/admin" className="footer-admin">ورود مدیر</Link></div>
   </footer>;
 }
 
@@ -132,6 +133,7 @@ export function ProductCard({ item }: { item: any }) {
   return <article className="product-card">
     <Link href={`/product/${product.slug}`} className="product-visual">
       {image ? <img src={image} alt={product.name} loading="lazy" /> : <div className="product-placeholder"><span>{product.name.slice(0, 1)}</span><small>DERMINA</small></div>}
+      {product.isDemo && <span className="demo-tag demo-tag-card">نمونه نمایشی</span>}
       {product.quantityInStock < 1 && <span className="stock-pill">ناموجود</span>}
       {product.quantityInStock > 0 && product.quantityInStock <= (product.minimumStockLevel ?? 0) && <span className="stock-pill limited">موجودی محدود</span>}
     </Link>

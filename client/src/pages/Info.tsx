@@ -1,4 +1,4 @@
-import { CheckCircle2, ChevronDown, Clock, Heart, Mail, MapPin, MessageCircle, PackageSearch, Phone, SearchX, Send } from "lucide-react";
+import { ShieldAlert, CheckCircle2, ChevronDown, Clock, Heart, Mail, MapPin, MessageCircle, PackageSearch, Phone, SearchX, Send } from "lucide-react";
 import { useState } from "react";
 import { Link } from "wouter";
 import RichText from "@/components/RichText";
@@ -119,4 +119,44 @@ export function WishlistPage() {
         : isLoading ? <div className="loading-line" /> : <div className="product-grid">{shown.map((item: any) => <ProductCard key={item.product.id} item={item} />)}</div>}
       <p className="muted small">علاقه‌مندی‌ها در همین مرورگر ذخیره می‌شود.</p>
     </section></main></PageFrame>;
+}
+
+const DOCTOR_WHATSAPP = "https://wa.me/93772981235";
+
+/** Dr. Joya's page. Only facts the owner supplied are fixed here; qualifications are added by the owner in the admin "content" tab once the doctor confirms them. */
+export function DoctorPage() {
+  usePageMeta("مشاوره داکتر", "ارتباط با داکتر نعیم جویا، همکار مشاوره طبی DERMINA، از طریق واتساپ.");
+  const { data } = trpc.content.page.useQuery({ slug: "doctor" });
+  const steps = ["واتساپ داکتر را باز کنید.", "نگرانی یا پرسش خود را بنویسید.", "داکتر درخواست شما را بررسی می‌کند.", "مشاوره بر اساس زمان و شرایطی که داکتر تأیید کرده ادامه پیدا می‌کند."];
+  return <PageFrame><main className="doctor-page">
+    <section className="doctor-hero"><div className="container doctor-hero-grid">
+      <div className="doctor-copy">
+        <span className="eyebrow">{data?.title ?? "مشاوره تخصصی مراقبت پوست"}</span>
+        <h1>داکتر نعیم جویا</h1>
+        <p className="doctor-role">همکار مشاوره طبی DERMINA</p>
+        <p className="doctor-intro">DERMINA با همکاری داکتر نعیم جویا، امکان ارتباط و دریافت راهنمایی در زمینه مراقبت پوست را برای مشتریان فراهم می‌کند.</p>
+        <a className="button doctor-cta" href={DOCTOR_WHATSAPP} target="_blank" rel="noreferrer"><MessageCircle size={18} /> درخواست مشاوره در واتساپ</a>
+      </div>
+      <figure className="doctor-photo"><img src="/brand/dr-joya.jpg" alt="داکتر نعیم جویا" width={900} height={987} /></figure>
+    </div></section>
+    <section className="container doctor-section">
+      <span className="eyebrow">معرفی</span><h2>مشخصات حرفه‌ای</h2>
+      {data ? <RichText text={data.body.split("\n\n").slice(1).join("\n\n") || data.body} /> : <div className="loading-line" />}
+    </section>
+    <section className="container doctor-section">
+      <span className="eyebrow">خدمات</span><h2>خدمات مشاوره</h2>
+      <p className="muted">نوع و شرایط مشاوره را داکتر جویا هنگام گفت‌وگو اعلام می‌کند. این مشاوره برای راهنمایی در مراقبت پوست است، نه برای شرایط اورژانسی و نه برای تشخیص قطعی.</p>
+    </section>
+    <section className="container doctor-section">
+      <span className="eyebrow">روش کار</span><h2>مشاوره چگونه انجام می‌شود</h2>
+      <ol className="doctor-steps">{steps.map((step, index) => <li key={index}><b>{index + 1}</b><span>{step}</span></li>)}</ol>
+    </section>
+    <section className="container doctor-section">
+      <div className="doctor-note"><ShieldAlert size={22} /><p>مشاوره آنلاین محدودیت‌هایی دارد و جایگزین معاینه حضوری نیست. اگر مشکل شما جدی یا فوری است، حتماً به پزشک یا مرکز درمانی مراجعه کنید.</p></div>
+    </section>
+    <section className="doctor-final"><div className="container">
+      <h2>برای دریافت راهنمایی طبی، با داکتر جویا در ارتباط شوید.</h2>
+      <a className="button doctor-cta" href={DOCTOR_WHATSAPP} target="_blank" rel="noreferrer"><MessageCircle size={18} /> درخواست مشاوره در واتساپ</a>
+    </div></section>
+  </main></PageFrame>;
 }

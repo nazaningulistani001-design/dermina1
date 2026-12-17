@@ -2,7 +2,7 @@ import { desc, eq, inArray } from "drizzle-orm";
 import { auditLogs, contactMessages, storeSettings } from "../drizzle/schema";
 import { getDb } from "./db";
 
-export type PageSlug = "about" | "privacy" | "terms" | "shipping" | "returns" | "payment" | "guide";
+export type PageSlug = "doctor" | "about" | "privacy" | "terms" | "shipping" | "returns" | "payment" | "guide";
 export type FaqItem = { q: string; a: string };
 
 /**
@@ -11,6 +11,12 @@ export type FaqItem = { q: string; a: string };
  * edit every text in the admin panel; the last edit date is shown on the page.
  */
 export const DEFAULT_PAGES: Record<PageSlug, { title: string; body: string }> = {
+  doctor: {
+    title: "مشاوره تخصصی مراقبت پوست",
+    body: `DERMINA با همکاری داکتر نعیم جویا، امکان ارتباط و دریافت راهنمایی در زمینه مراقبت پوست را برای مشتریان فراهم می‌کند.
+
+داکتر نعیم جویا همکار مشاوره طبی DERMINA است. مدارک، تخصص و سوابق حرفه‌ای ایشان پس از تأیید خود داکتر در همین بخش اعلام می‌شود.`,
+  },
   about: {
     title: "درباره DERMINA",
     body: `DERMINA فروشگاه آنلاین محصولات مراقبت، زیبایی و بهداشت فردی در کابل است.
@@ -138,6 +144,7 @@ export const DEFAULT_FAQ: FaqItem[] = [
   { q: "چگونه درباره یک محصول سؤال بپرسم؟", a: "از دکمه «پرسش از پشتیبانی» در صفحه محصول، یا واتساپ و فرم تماس استفاده کنید." },
   { q: "آیا امکان تعویض محصول وجود دارد؟", a: "بله، برای محصول آسیب‌دیده، اشتباه یا تاریخ‌گذشته. شرایط کامل در صفحه «تعویض و مرجوعی» آمده است." },
   { q: "چگونه از اصالت محصول مطمئن شوم؟", a: "اطلاعات هر محصول فقط پس از تأیید فروشگاه منتشر می‌شود. اگر درباره محصولی تردید دارید، پیش از خرید از پشتیبانی بپرسید." },
+  { q: "چگونه با داکتر جویا ارتباط بگیرم؟", a: "از صفحه «مشاوره داکتر» و دکمه واتساپ. مشاوره آنلاین جایگزین معاینه حضوری نیست." },
   { q: "چگونه با پشتیبانی ارتباط بگیرم؟", a: "از صفحه «تماس با ما»، تلفن یا واتساپ فروشگاه." },
 ];
 

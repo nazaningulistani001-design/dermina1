@@ -80,6 +80,8 @@ export const products = mysqlTable("products", {
   ingredients: text("ingredients"),
   warnings: text("warnings"),
   expiryDate: timestamp("expiryDate"),
+  /** DEMO data: illustrative products that the owner can delete in one step. */
+  isDemo: boolean("isDemo").default(false).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => ({
@@ -292,3 +294,15 @@ export const contactMessages = mysqlTable("contact_messages", {
   status: mysqlEnum("messageStatus", ["new", "read"]).default("new").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, table => ({ statusIdx: index("contact_messages_status_idx").on(table.status) }));
+
+/** Customer reviews. isDemo rows are labelled sample content on the site until real, authorised reviews replace them. */
+export const reviews = mysqlTable("reviews", {
+  id: int("id").autoincrement().primaryKey(),
+  displayName: varchar("displayName", { length: 120 }).notNull(),
+  rating: int("rating").notNull(),
+  body: text("body").notNull(),
+  isDemo: boolean("isDemo").default(false).notNull(),
+  status: mysqlEnum("reviewStatus", ["published", "hidden"]).default("published").notNull(),
+  sortOrder: int("sortOrder").default(0).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => ({ statusIdx: index("reviews_status_idx").on(table.status, table.sortOrder) }));

@@ -71,6 +71,13 @@
       "when": 1797406943375,
       "tag": "0009_cod_only_payment",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "5",
+      "when": 1797425293210,
+      "tag": "0010_demo_data_and_reviews",
+      "breakpoints": true
     }
   ]
 }
