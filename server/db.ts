@@ -4,6 +4,7 @@ import mysql from "mysql2/promise";
 import {
   auditLogs,
   categories,
+  couponRedemptions,
   customers,
   deliveryZones,
   homepageSections,
@@ -20,6 +21,7 @@ import {
   users,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
+import { calculateDiscount, findCoupon, redeemCoupon, type CouponLine } from "./coupons";
 import { toPublicOrderView } from "./_core/publicOrder";
 import {
   createOrderAccessToken,
@@ -164,8 +166,17 @@ export function slugify(value: string) {
   return value.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/(^-|-$)/g, "");
 }
 
+/** Folds Arabic letter variants and Persian/Arabic digits so «كرم ٢٠٠» finds «کرم 200». */
 function normalizeSearch(value: string) {
-  return value.trim().replaceAll("ي", "ی").replaceAll("ى", "ی").replaceAll("ك", "ک").toLowerCase();
+  return value.trim().replaceAll("ي", "ی").replaceAll("ى", "ی").replaceAll("ك", "ک").replaceAll("ة", "ه")
+    .replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06f0)).replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660)).toLowerCase();
+}
+function digitVariants(token: string) {
+  const persian = token.replace(/[0-9]/g, d => String.fromCharCode(0x06f0 + Number(d)));
+  return persian === token ? [token] : [token, persian];
+}
+function escapeLike(value: string) {
+  return value.replace(/[\\%_]/g, ch => `\\${ch}`);
 }
 
 export async function listCategories() {
@@ -175,7 +186,7 @@ export async function listCategories() {
   return db.select().from(categories).where(eq(categories.isActive, true)).orderBy(asc(categories.sortOrder), asc(categories.name));
 }
 
-export async function listProducts(filters: { query?: string; categorySlug?: string; brand?: string; minPrice?: number; maxPrice?: number; inStock?: boolean; sort?: "newest" | "price_asc" | "price_desc" }) {
+export async function listProducts(filters: { query?: string; categorySlug?: string; brand?: string; minPrice?: number; maxPrice?: number; inStock?: boolean; sort?: "newest" | "price_asc" | "price_desc" | "popular" }) {
   const db = await getDb();
   if (!db) return [];
   const conditions = [eq(products.status, "active")];
@@ -187,15 +198,24 @@ export async function listProducts(filters: { query?: string; categorySlug?: str
   if (filters.maxPrice !== undefined) conditions.push(lte(sql`COALESCE(${products.salePrice}, ${products.sellingPrice})`, filters.maxPrice));
   if (filters.inStock) conditions.push(gte(products.quantityInStock, 1));
   if (filters.brand) conditions.push(eq(products.brand, filters.brand));
-  if (filters.query) {
-    const q = `%${normalizeSearch(filters.query)}%`;
-    conditions.push(or(like(products.name, q), like(products.brand, q), like(products.shortDescription, q))!);
+  const tokens = filters.query ? normalizeSearch(filters.query).split(/\s+/).filter(Boolean).slice(0, 6) : [];
+  const fold = (column: any) => sql`LOWER(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(${column}, ''), 'ي', 'ی'), 'ك', 'ک'), 'ى', 'ی'), 'ة', 'ه'))`;
+  for (const token of tokens) {
+    const patterns = digitVariants(token).map(value => `%${escapeLike(value)}%`);
+    const columns = [products.name, products.brand, products.sku, products.shortDescription, products.description, products.specifications, categories.name];
+    conditions.push(or(...columns.flatMap(column => patterns.map(pattern => sql`${fold(column)} LIKE ${pattern}`)))!);
   }
+  const popularity = sql`(SELECT COALESCE(SUM(oi.quantity), 0) FROM order_items oi JOIN orders o ON o.id = oi.orderId WHERE oi.productId = ${products.id} AND o.orderStatus = 'delivered')`;
+  const firstToken = tokens[0] ? `${escapeLike(digitVariants(tokens[0])[0])}%` : null;
   const orderBy = filters.sort === "price_asc"
     ? asc(sql`COALESCE(${products.salePrice}, ${products.sellingPrice})`)
     : filters.sort === "price_desc"
       ? desc(sql`COALESCE(${products.salePrice}, ${products.sellingPrice})`)
-      : desc(products.createdAt);
+      : filters.sort === "popular"
+        ? desc(popularity)
+        : filters.sort === "newest" || !firstToken
+          ? desc(products.createdAt)
+          : asc(sql`CASE WHEN ${fold(products.name)} LIKE ${firstToken} THEN 0 WHEN ${fold(products.brand)} LIKE ${firstToken} THEN 1 ELSE 2 END`);
   const rows = await db.select({ product: products, category: categories }).from(products)
     .leftJoin(categories, eq(products.categoryId, categories.id))
     .where(and(...conditions)).orderBy(orderBy);
@@ -251,6 +271,7 @@ export type CreateOrderInput = {
   deliveryAddress: string;
   deliveryInstructions?: string;
   deliveryZoneId?: number;
+  couponCode?: string;
   paymentMethod: string;
   items: Array<{ productId: number; quantity: number }>;
 };
@@ -289,7 +310,14 @@ export async function createOrder(input: CreateOrderInput) {
       productRows.push({ product: row, quantity: item.quantity, unitPrice });
     }
     const subtotal = productRows.reduce((sumValue, item) => sumValue + item.quantity * item.unitPrice, 0);
+    if (subtotal < zone.minimumOrder) throw new Error(`حداقل مبلغ سفارش برای این محدوده ${zone.minimumOrder} افغانی است.`);
     const deliveryFee = zone.fee;
+    let discount = 0; let appliedCoupon: { couponId: number; code: string } | undefined;
+    if (input.couponCode?.trim()) {
+      const lines: CouponLine[] = productRows.map(item => ({ productId: item.product.id, categoryId: item.product.categoryId ?? null, lineTotal: item.quantity * item.unitPrice }));
+      const redeemed = await redeemCoupon(tx, { code: input.couponCode, lines, subtotal, customerId: customer.id });
+      discount = redeemed.discount; appliedCoupon = redeemed;
+    }
     const [createdOrder] = await tx.insert(orders).values({
       orderNumber,
       checkoutRequestKey: input.checkoutRequestKey,
@@ -303,8 +331,11 @@ export async function createOrder(input: CreateOrderInput) {
       paymentMethod: input.paymentMethod,
       subtotal,
       deliveryFee,
-      total: subtotal + deliveryFee,
+      couponCode: appliedCoupon?.code ?? null,
+      discountAmount: discount,
+      total: subtotal - discount + deliveryFee,
     }).$returningId();
+    if (appliedCoupon) await tx.insert(couponRedemptions).values({ couponId: appliedCoupon.couponId, orderId: createdOrder.id, customerId: customer.id, discountAmount: discount });
     for (const item of productRows) {
       const updateResult = await tx.update(products).set({ quantityInStock: sql`${products.quantityInStock} - ${item.quantity}` }).where(and(eq(products.id, item.product.id), gte(products.quantityInStock, item.quantity), eq(products.status, "active")));
       if (affectedRows(updateResult) === 0) throw new Error(`موجودی «${item.product.name}» تغییر کرده است. دوباره تلاش کنید.`);
@@ -321,7 +352,7 @@ export async function createOrder(input: CreateOrderInput) {
       await tx.insert(inventoryMovements).values({ productId: item.product.id, quantityChange: -item.quantity, reason: "Order placed", reference: orderNumber });
     }
     await tx.insert(payments).values({ orderId: createdOrder.id, method: input.paymentMethod, status: "unpaid", amount: 0 });
-    return { orderNumber, total: subtotal + deliveryFee, deliveryFee, accessToken };
+    return { orderNumber, total: subtotal - discount + deliveryFee, deliveryFee, accessToken };
   });
   try {
     return await run();
@@ -518,14 +549,14 @@ export async function updateSettings(values: Record<string, string>, actorUserId
   });
 }
 
-export async function upsertDeliveryZone(input: { id?: number; name: string; fee: number; estimatedNote?: string; isActive?: boolean }) {
+export async function upsertDeliveryZone(input: { id?: number; name: string; fee: number; estimatedNote?: string; minimumOrder?: number; isActive?: boolean }) {
   const db = await getDb();
   if (!db) throw new Error("Database is not available");
   if (input.id) {
-    await db.update(deliveryZones).set({ name: input.name, fee: input.fee, estimatedNote: input.estimatedNote, isActive: input.isActive ?? true }).where(eq(deliveryZones.id, input.id));
+    await db.update(deliveryZones).set({ name: input.name, fee: input.fee, estimatedNote: input.estimatedNote, minimumOrder: input.minimumOrder ?? 0, isActive: input.isActive ?? true }).where(eq(deliveryZones.id, input.id));
     return input.id;
   }
-  const [created] = await db.insert(deliveryZones).values({ name: input.name, fee: input.fee, estimatedNote: input.estimatedNote, isActive: input.isActive ?? true }).$returningId();
+  const [created] = await db.insert(deliveryZones).values({ name: input.name, fee: input.fee, estimatedNote: input.estimatedNote, minimumOrder: input.minimumOrder ?? 0, isActive: input.isActive ?? true }).$returningId();
   return created.id;
 }
 
@@ -657,4 +688,32 @@ export async function getBestSellers() {
   }
   const rows = await base().where(and(eq(products.status, "active"), gte(products.quantityInStock, 1))).orderBy(asc(products.id)).limit(10);
   return { mode: "sample" as const, items: await withImages(db, rows) };
+}
+
+
+/** One calculation for the cart, the delivery estimator and the order itself. */
+export async function quoteOrder(input: { items: Array<{ productId: number; quantity: number }>; deliveryZoneId?: number; couponCode?: string }) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const rows = input.items.length ? await db.select().from(products).where(and(inArray(products.id, input.items.map(item => item.productId)), eq(products.status, "active"))) : [];
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const lines: CouponLine[] = [];
+  let subtotal = 0;
+  for (const item of input.items) {
+    const row = byId.get(item.productId);
+    if (!row) continue;
+    const lineTotal = item.quantity * (row.salePrice ?? row.sellingPrice);
+    subtotal += lineTotal;
+    lines.push({ productId: row.id, categoryId: row.categoryId ?? null, lineTotal });
+  }
+  const zone = input.deliveryZoneId ? (await db.select().from(deliveryZones).where(and(eq(deliveryZones.id, input.deliveryZoneId), eq(deliveryZones.isActive, true))).limit(1))[0] : undefined;
+  let discount = 0; let couponMessage: string | undefined; let couponOk: boolean | undefined;
+  if (input.couponCode?.trim()) {
+    const coupon = await findCoupon(db, input.couponCode);
+    const result = coupon ? calculateDiscount(coupon, lines, subtotal) : ({ ok: false, reason: "کد تخفیف معتبر نیست." } as const);
+    couponOk = result.ok;
+    if (result.ok) discount = result.discount; else couponMessage = result.reason;
+  }
+  const deliveryFee = zone?.fee ?? 0;
+  return { subtotal, discount, deliveryFee, total: subtotal - discount + deliveryFee, couponOk, couponMessage, zone: zone ? { id: zone.id, name: zone.name, estimatedNote: zone.estimatedNote, minimumOrder: zone.minimumOrder } : null, minimumOk: zone ? subtotal >= zone.minimumOrder : null };
 }

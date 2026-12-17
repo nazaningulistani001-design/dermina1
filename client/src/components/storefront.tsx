@@ -1,8 +1,10 @@
-import { ArrowLeft, Check, ChevronDown, ChevronLeft, Facebook, Heart, Instagram, Mail, MapPin, Menu, MessageCircle, Phone, Search, ShoppingBag, Sparkles, Truck, X } from "lucide-react";
+import { GitCompareArrows, ArrowLeft, Check, ChevronDown, ChevronLeft, Facebook, Heart, Home, Instagram, LayoutGrid, Mail, MapPin, Menu, MessageCircle, Phone, Search, ShoppingBag, Sparkles, Stethoscope, Truck, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useCart, type CartItem } from "@/lib/cart";
 import { trpc } from "@/lib/trpc";
+import { CompareBar } from "@/components/Discovery";
+import { useCompare, useSearchHistory } from "@/lib/lists";
 import { useWishlist } from "@/lib/wishlist";
 
 export const formatAFN = (value: number) => `${new Intl.NumberFormat("fa-AF").format(value)} افغانی`;
@@ -56,13 +58,15 @@ export function Header() {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [focused, setFocused] = useState(false);
+  const history = useSearchHistory();
   const [scrolled, setScrolled] = useState(false);
-  useEffect(() => { const timer = setTimeout(() => setDebounced(query.trim()), 280); return () => clearTimeout(timer); }, [query]);
+  useEffect(() => { const timer = setTimeout(() => setDebounced(query.trim()), 300); return () => clearTimeout(timer); }, [query]);
   useEffect(() => { const onScroll = () => setScrolled(window.scrollY > 24); onScroll(); window.addEventListener("scroll", onScroll, { passive: true }); return () => window.removeEventListener("scroll", onScroll); }, []);
   useEffect(() => { setOpen(false); setCatsOpen(false); }, [location]);
   const { data: suggestions = [] } = trpc.catalog.list.useQuery({ query: debounced }, { enabled: debounced.length >= 2 && focused });
   const submitSearch = (event: React.FormEvent) => {
     event.preventDefault();
+    history.add(query);
     navigate(`/catalog${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ""}`);
     setFocused(false);
     setOpen(false);
@@ -90,8 +94,9 @@ export function Header() {
         <Search size={17} />
         <input value={query} onChange={event => setQuery(event.target.value)} onFocus={() => setFocused(true)} onBlur={() => setTimeout(() => setFocused(false), 160)} placeholder="جست‌وجوی محصول" aria-label="جست‌وجوی محصول" autoComplete="off" />
         {query && <button type="button" className="search-clear" aria-label="پاک کردن" onClick={() => { setQuery(""); setDebounced(""); }}><X size={14} /></button>}
+        {focused && query.trim().length < 2 && history.items.length > 0 && <div className="search-suggest"><div className="suggest-head"><small>جست‌وجوهای اخیر</small><button type="button" onMouseDown={event => event.preventDefault()} onClick={history.clear}>پاک کردن</button></div>{history.items.map(term => <Link key={term} href={`/catalog?q=${encodeURIComponent(term)}`} onClick={() => setFocused(false)}><span>{term}</span></Link>)}</div>}
         {focused && debounced.length >= 2 && <div className="search-suggest">
-          {suggestions.length ? suggestions.slice(0, 5).map((item: any) => <Link key={item.product.id} href={`/product/${item.product.slug}`} onClick={() => setFocused(false)}><span>{item.product.name}</span>{item.product.brand && <small>{item.product.brand}</small>}</Link>) : <span className="suggest-empty">محصولی یافت نشد.</span>}
+          {suggestions.length ? suggestions.slice(0, 8).map((item: any) => <Link key={item.product.id} href={`/product/${item.product.slug}`} onClick={() => { history.add(query); setFocused(false); }}><span>{item.product.name}</span>{item.product.brand && <small>{item.product.brand}</small>}</Link>) : <span className="suggest-empty">محصولی یافت نشد.</span>}
         </div>}
       </form>
       <Link href="/wishlist" className="cart-link wish-link" aria-label="علاقه‌مندی‌ها"><Heart size={20} />{wishlist.ids.length > 0 && <b>{wishlist.ids.length}</b>}</Link>
@@ -114,8 +119,15 @@ export function Footer() {
   </footer>;
 }
 
+export function MobileNav() {
+  const [location] = useLocation();
+  const { count } = useCart();
+  const items = [{ href: "/", label: "خانه", icon: Home }, { href: "/catalog", label: "محصولات", icon: LayoutGrid }, { href: "/doctor", label: "دکتر", icon: Stethoscope }, { href: "/wishlist", label: "علاقه‌مندی", icon: Heart }, { href: "/cart", label: "سبد", icon: ShoppingBag }];
+  return <nav className="mobile-nav" aria-label="ناوبری سریع">{items.map(item => { const Icon = item.icon; const active = item.href === "/" ? location === "/" : location.startsWith(item.href); return <Link key={item.href} href={item.href} className={active ? "active" : ""} aria-current={active ? "page" : undefined}><span className="mn-icon"><Icon size={21} />{item.href === "/cart" && count > 0 && <b>{count}</b>}</span><small>{item.label}</small></Link>; })}</nav>;
+}
+
 export function PageFrame({ children }: { children: ReactNode }) {
-  return <div className="app-shell"><Header />{children}<Footer /></div>;
+  return <div className="app-shell"><Header />{children}<Footer /><CompareBar /><MobileNav /></div>;
 }
 
 export function SectionHeading({ eyebrow, title, body, action }: { eyebrow?: string; title: string; body?: string; action?: ReactNode }) {
@@ -125,6 +137,7 @@ export function SectionHeading({ eyebrow, title, body, action }: { eyebrow?: str
 export function ProductCard({ item }: { item: any }) {
   const { addItem } = useCart();
   const wishlist = useWishlist();
+  const compare = useCompare();
   const product = item.product ?? item;
   const category = item.category;
   const image = item.images?.[0]?.url;
@@ -138,6 +151,7 @@ export function ProductCard({ item }: { item: any }) {
       {product.quantityInStock > 0 && product.quantityInStock <= (product.minimumStockLevel ?? 0) && <span className="stock-pill limited">موجودی محدود</span>}
     </Link>
     <button className={`wish-button ${wishlist.has(product.id) ? "active" : ""}`} aria-label={wishlist.has(product.id) ? "حذف از علاقه‌مندی‌ها" : "افزودن به علاقه‌مندی‌ها"} aria-pressed={wishlist.has(product.id)} onClick={() => wishlist.toggle(product.id)}><Heart size={17} /></button>
+    <button className={`compare-button ${compare.has(product.id) ? "active" : ""}`} aria-label={compare.has(product.id) ? "حذف از مقایسه" : "افزودن به مقایسه"} aria-pressed={compare.has(product.id)} disabled={!compare.has(product.id) && compare.full} title={!compare.has(product.id) && compare.full ? "حداکثر ۳ محصول" : "مقایسه"} onClick={() => compare.toggle(product.id)}><GitCompareArrows size={16} /></button>
     <div className="product-card-body"><div className="product-meta"><span>{category?.name ?? "مراقبت روزمره"}</span>{product.brand && <span>{product.brand}</span>}</div>
       <Link href={`/product/${product.slug}`}><h3>{product.name}</h3></Link>
       {product.shortDescription && <p>{product.shortDescription}</p>}

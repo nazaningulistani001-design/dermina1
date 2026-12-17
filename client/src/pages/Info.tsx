@@ -1,6 +1,7 @@
 import { ShieldAlert, CheckCircle2, ChevronDown, Clock, Heart, Mail, MapPin, MessageCircle, PackageSearch, Phone, SearchX, Send } from "lucide-react";
 import { useState } from "react";
 import { Link } from "wouter";
+import { DeliveryEstimator } from "@/components/DeliveryEstimator";
 import RichText from "@/components/RichText";
 import { Breadcrumbs, formatAFN, PageFrame, ProductCard, SocialIcons, useContacts } from "@/components/storefront";
 import { usePageMeta } from "@/lib/meta";
@@ -18,6 +19,7 @@ export function ContentPage({ slug, description }: { slug: "about" | "privacy" |
       {isLoading ? <div className="loading-line" /> : error || !data ? <ErrorState /> : <>
         <span className="eyebrow">DERMINA</span><h1>{data.title}</h1>
         <RichText text={data.body} />
+        {slug === "shipping" && <DeliveryEstimator />}
         <p className="content-date"><Clock size={14} /> {data.updatedAt ? `آخرین به‌روزرسانی: ${formatDate(data.updatedAt)}` : "متن اولیه فروشگاه"}</p>
         <div className="content-links"><Link href="/contact">سؤالی دارید؟ با ما تماس بگیرید</Link><Link href="/faq">پرسش‌های متداول</Link></div>
       </>}
@@ -121,9 +123,26 @@ export function WishlistPage() {
     </section></main></PageFrame>;
 }
 
-const DOCTOR_WHATSAPP = "https://wa.me/93772981235";
+import { DOCTOR_WHATSAPP } from "@/lib/contacts";
 
 /** Dr. Joya's page. Only facts the owner supplied are fixed here; qualifications are added by the owner in the admin "content" tab once the doctor confirms them. */
+function ConsultationForm() {
+  const [form, setForm] = useState({ name: "", whatsapp: "", subject: "", message: "", consent: false });
+  const submit = trpc.consultation.submit.useMutation();
+  const set = (key: keyof typeof form, value: string | boolean) => setForm(current => ({ ...current, [key]: value }));
+  const chat = `${DOCTOR_WHATSAPP}?text=${encodeURIComponent(`سلام، من ${form.name} هستم. موضوع مشاوره: ${form.subject}`)}`;
+  if (submit.isSuccess) return <div className="consult-done" role="status"><CheckCircle2 size={22} /><p>درخواست شما ثبت شد. برای ادامه، گفت‌وگو را در واتساپ داکتر باز کنید. پاسخ‌گویی تضمین زمانی ندارد و این مشاوره برای شرایط اورژانسی نیست.</p><a className="button doctor-cta" href={chat} target="_blank" rel="noreferrer"><MessageCircle size={18} /> ادامه در واتساپ</a></div>;
+  return <form className="consult-form" onSubmit={event => { event.preventDefault(); if (form.consent) submit.mutate({ name: form.name, whatsapp: form.whatsapp, subject: form.subject, message: form.message || undefined, consent: true }); }}>
+    <label>نام<input required minLength={2} maxLength={160} value={form.name} onChange={e => set("name", e.target.value)} /></label>
+    <label>شمارهٔ واتساپ<input required dir="ltr" inputMode="tel" minLength={7} maxLength={40} value={form.whatsapp} onChange={e => set("whatsapp", e.target.value)} /></label>
+    <label>موضوع مشاوره<input required minLength={3} maxLength={160} value={form.subject} onChange={e => set("subject", e.target.value)} placeholder="مثلاً انتخاب مراقبت روزانهٔ پوست" /></label>
+    <label>پیام کوتاه <span className="muted">(اختیاری)</span><textarea rows={3} maxLength={1000} value={form.message} onChange={e => set("message", e.target.value)} placeholder="اطلاعات حساس پزشکی ضروری نیست" /></label>
+    <label className="consent"><input type="checkbox" required checked={form.consent} onChange={e => set("consent", e.target.checked)} /> موافقم اطلاعات بالا برای هماهنگی مشاوره در اختیار تیم DERMINA و داکتر قرار بگیرد.</label>
+    {submit.error && <div className="error-banner">{submit.error.message}</div>}
+    <button className="button button-primary" disabled={submit.isPending || !form.consent}>ثبت درخواست مشاوره</button>
+  </form>;
+}
+
 export function DoctorPage() {
   usePageMeta("مشاوره داکتر", "ارتباط با داکتر نعیم جویا، همکار مشاوره طبی DERMINA، از طریق واتساپ.");
   const { data } = trpc.content.page.useQuery({ slug: "doctor" });
@@ -143,6 +162,7 @@ export function DoctorPage() {
       <span className="eyebrow">معرفی</span><h2>مشخصات حرفه‌ای</h2>
       {data ? <RichText text={data.body.split("\n\n").slice(1).join("\n\n") || data.body} /> : <div className="loading-line" />}
     </section>
+    <section className="container doctor-section"><span className="eyebrow">درخواست مشاوره</span><h2>مشاوره و راهنمایی</h2><p className="muted">این مشاوره جایگزین معاینهٔ حضوری نیست و برای شرایط اورژانسی نیست. زمان پاسخ‌گویی تضمین نمی‌شود.</p><ConsultationForm /></section>
     <section className="container doctor-section">
       <span className="eyebrow">خدمات</span><h2>خدمات مشاوره</h2>
       <p className="muted">نوع و شرایط مشاوره را داکتر جویا هنگام گفت‌وگو اعلام می‌کند. این مشاوره برای راهنمایی در مراقبت پوست است، نه برای شرایط اورژانسی و نه برای تشخیص قطعی.</p>

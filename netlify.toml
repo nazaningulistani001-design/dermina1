@@ -105,6 +105,11 @@
   to = "/index.html"
   status = 200
 
+[[redirects]]
+  from = "/compare"
+  to = "/index.html"
+  status = 200
+
 [[headers]]
   for = "/*"
   [headers.values]

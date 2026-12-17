@@ -113,6 +113,7 @@ export const deliveryZones = mysqlTable("delivery_zones", {
   name: varchar("name", { length: 140 }).notNull(),
   fee: int("fee").default(0).notNull(),
   estimatedNote: varchar("estimatedNote", { length: 240 }),
+  minimumOrder: int("minimumOrder").default(0).notNull(),
   isActive: boolean("isActive").default(true).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -134,6 +135,8 @@ export const orders = mysqlTable("orders", {
   status: mysqlEnum("orderStatus", ["pending", "confirmed", "preparing", "ready", "out_for_delivery", "delivered", "cancelled"]).default("pending").notNull(),
   subtotal: int("subtotal").notNull(),
   deliveryFee: int("deliveryFee").default(0).notNull(),
+  couponCode: varchar("couponCode", { length: 40 }),
+  discountAmount: int("discountAmount").default(0).notNull(),
   total: int("total").notNull(),
   notes: text("notes"),
   cancellationReason: text("cancellationReason"),
@@ -306,3 +309,43 @@ export const reviews = mysqlTable("reviews", {
   sortOrder: int("sortOrder").default(0).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, table => ({ statusIdx: index("reviews_status_idx").on(table.status, table.sortOrder) }));
+
+
+export const coupons = mysqlTable("coupons", {
+  id: int("id").autoincrement().primaryKey(),
+  code: varchar("code", { length: 40 }).notNull(),
+  discountType: mysqlEnum("discountType", ["fixed", "percent"]).notNull(),
+  discountValue: int("discountValue").notNull(),
+  maxDiscount: int("maxDiscount"),
+  minimumOrder: int("minimumOrder").default(0).notNull(),
+  startsAt: timestamp("startsAt"),
+  expiresAt: timestamp("expiresAt"),
+  usageLimit: int("usageLimit"),
+  perCustomerLimit: int("perCustomerLimit"),
+  usedCount: int("usedCount").default(0).notNull(),
+  productIds: text("productIds"),
+  categoryIds: text("categoryIds"),
+  isActive: boolean("isActive").default(false).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => ({ codeIdx: uniqueIndex("coupons_code_idx").on(table.code) }));
+
+export const couponRedemptions = mysqlTable("coupon_redemptions", {
+  id: int("id").autoincrement().primaryKey(),
+  couponId: int("couponId").notNull().references(() => coupons.id),
+  orderId: int("orderId").notNull().references(() => orders.id),
+  customerId: int("customerId").notNull().references(() => customers.id),
+  discountAmount: int("discountAmount").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => ({ orderIdx: uniqueIndex("coupon_redemptions_order_idx").on(table.orderId), couponCustomerIdx: index("coupon_redemptions_cc_idx").on(table.couponId, table.customerId) }));
+
+export const consultationRequests = mysqlTable("consultation_requests", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 160 }).notNull(),
+  whatsapp: varchar("whatsapp", { length: 40 }).notNull(),
+  subject: varchar("subject", { length: 160 }).notNull(),
+  message: text("message"),
+  consent: boolean("consent").default(false).notNull(),
+  requestStatus: mysqlEnum("requestStatus", ["new", "contacted", "closed"]).default("new").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => ({ statusIdx: index("consultation_status_idx").on(table.requestStatus) }));

@@ -7,6 +7,7 @@ import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
 import Catalog from "./pages/Catalog";
 import Product from "./pages/Product";
+import Compare from "./pages/Compare";
 import Cart from "./pages/Cart";
 import Checkout from "./pages/Checkout";
 import OrderConfirmation from "./pages/OrderConfirmation";
@@ -20,6 +21,7 @@ function Router() {
     <Route path="/catalog">{() => <Catalog />}</Route>
     <Route path="/product/:slug" component={Product} />
     <Route path="/cart" component={Cart} />
+    <Route path="/compare" component={Compare} />
     <Route path="/checkout" component={Checkout} />
     <Route path="/order/:orderNumber" component={OrderConfirmation} />
     <Route path="/category/:slug">{params => <Catalog key={params.slug} presetCategory={params.slug} />}</Route>

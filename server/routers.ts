@@ -3,6 +3,8 @@ import { z } from "zod";
 import { COOKIE_NAME, PASSWORD_SESSION_COOKIE } from "@shared/const";
 import { getPasswordSessionCookieOptions, getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
+import { createCoupon, listCoupons, setCouponActive } from "./coupons";
+import { createConsultation, listConsultations, setConsultationStatus } from "./consultations";
 import { addReview, deleteReview, demoStatus, listAllReviews, listPublishedReviews, removeDemo, seedDemo, setReviewStatus } from "./demo";
 import { PAGE_SLUGS, createContactMessage, getFaq, getPage, listContactMessages, listEditableContent, markMessagesRead, saveFaq, savePage, type PageSlug } from "./content";
 import { adminProcedure, csrfProcedure, publicProcedure, router } from "./_core/trpc";
@@ -30,6 +32,7 @@ import {
   listBrands,
   getBestSellers,
   listProductsByIds,
+  quoteOrder,
   trackOrder,
   upsertDeliveryZone,
 } from "./db";
@@ -165,7 +168,7 @@ export const appRouter = router({
       minPrice: z.number().int().nonnegative().optional(),
       maxPrice: z.number().int().nonnegative().optional(),
       inStock: z.boolean().optional(),
-      sort: z.enum(["newest", "price_asc", "price_desc"]).optional(),
+      sort: z.enum(["newest", "price_asc", "price_desc", "popular"]).optional(),
     }).optional()).query(({ input }) => listProducts(input ?? {})),
     bySlug: publicProcedure.input(z.object({ slug: z.string().min(1) })).query(({ input }) => getProductBySlug(input.slug)),
     deliveryZones: publicProcedure.query(() => listDeliveryZones()),
@@ -182,6 +185,7 @@ export const appRouter = router({
       deliveryAddress: z.string().trim().min(5).max(2000),
       deliveryInstructions: z.string().trim().max(1000).optional(),
       deliveryZoneId: z.number().int().positive().optional(),
+      couponCode: z.string().trim().max(40).optional(),
       paymentMethod: z.string().trim().min(2).max(100),
       items: z.array(z.object({ productId: z.number().int().positive(), quantity: z.number().int().positive().max(99) })).min(1).max(40),
     })).mutation(async ({ input, ctx }) => {
@@ -192,6 +196,15 @@ export const appRouter = router({
       } catch (error) {
         throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "ثبت سفارش ممکن نشد." });
       }
+    }),
+    quote: publicProcedure.input(z.object({
+      items: z.array(z.object({ productId: z.number().int().positive(), quantity: z.number().int().positive().max(99) })).max(40),
+      deliveryZoneId: z.number().int().positive().optional(),
+      couponCode: z.string().trim().max(40).optional(),
+    })).query(async ({ input, ctx }) => {
+      const throttle = consumeRateLimit(`quote:${getRequestAddress(ctx.req)}`, 60, 60_000);
+      if (!throttle.allowed) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "تعداد درخواست‌ها زیاد است." });
+      return quoteOrder(input);
     }),
     track: publicProcedure.input(z.object({ orderNumber: z.string().trim().min(6).max(32), phone: z.string().trim().min(7).max(40) })).query(async ({ input, ctx }) => {
       const throttle = consumeRateLimit(`order-track:${getRequestAddress(ctx.req)}`, 8, 60_000);
@@ -210,6 +223,17 @@ export const appRouter = router({
     page: publicProcedure.input(z.object({ slug: z.enum(PAGE_SLUGS as [PageSlug, ...PageSlug[]]) })).query(({ input }) => getPage(input.slug)),
     faq: publicProcedure.query(() => getFaq()),
   }),
+  consultation: router({
+    submit: csrfProcedure.input(z.object({
+      name: z.string().trim().min(2).max(160), whatsapp: z.string().trim().min(7).max(40), subject: z.string().trim().min(3).max(160),
+      message: z.string().trim().max(1000).optional(), consent: z.literal(true),
+    })).mutation(async ({ input, ctx }) => {
+      const throttle = consumeRateLimit(`consult:${getRequestAddress(ctx.req)}`, 5, 10 * 60_000);
+      if (!throttle.allowed) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "تعداد درخواست‌ها زیاد است. کمی بعد دوباره امتحان کنید." });
+      await createConsultation(input);
+      return { success: true } as const;
+    }),
+  }),
   contact: router({
     submit: csrfProcedure.input(z.object({
       name: z.string().trim().min(2).max(160),
@@ -225,6 +249,17 @@ export const appRouter = router({
   }),
   admin: router({
     content: adminProcedure.query(() => listEditableContent()),
+    coupons: adminProcedure.query(() => listCoupons()),
+    createCoupon: adminProcedure.input(z.object({
+      code: z.string().trim().min(3).max(40), discountType: z.enum(["fixed", "percent"]), discountValue: z.number().int().positive(),
+      maxDiscount: z.number().int().positive().nullable().optional(), minimumOrder: z.number().int().nonnegative().default(0),
+      startsAt: z.coerce.date().nullable().optional(), expiresAt: z.coerce.date().nullable().optional(),
+      usageLimit: z.number().int().positive().nullable().optional(), perCustomerLimit: z.number().int().positive().nullable().optional(),
+      productIds: z.string().regex(/^[0-9, ]*$/).max(500).nullable().optional(), categoryIds: z.string().regex(/^[0-9, ]*$/).max(500).nullable().optional(),
+    })).mutation(async ({ input, ctx }) => { try { await createCoupon(input, ctx.user.id); } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message.includes("Duplicate") ? "این کد قبلاً ساخته شده است." : error.message : "ثبت کد ممکن نشد." }); } return { success: true } as const; }),
+    setCouponActive: adminProcedure.input(z.object({ id: z.number().int().positive(), isActive: z.boolean() })).mutation(async ({ input, ctx }) => { await setCouponActive(input.id, input.isActive, ctx.user.id); return { success: true } as const; }),
+    consultations: adminProcedure.query(() => listConsultations()),
+    setConsultationStatus: adminProcedure.input(z.object({ id: z.number().int().positive(), status: z.enum(["new", "contacted", "closed"]) })).mutation(async ({ input, ctx }) => { await setConsultationStatus(input.id, input.status, ctx.user.id); return { success: true } as const; }),
     demoStatus: adminProcedure.query(() => demoStatus()),
     demoSeed: adminProcedure.mutation(({ ctx }) => seedDemo(ctx.user.id)),
     demoRemove: adminProcedure.input(z.object({ confirm: z.literal(true) })).mutation(({ ctx }) => removeDemo(ctx.user.id)),
@@ -309,7 +344,7 @@ export const appRouter = router({
     adjustStock: adminProcedure.input(z.object({ productId: z.number().int().positive(), quantityChange: z.number().int(), reason: z.string().trim().min(2).max(180) })).mutation(({ input, ctx }) => adjustInventory(input.productId, input.quantityChange, input.reason, ctx.user.id).then(() => ({ success: true }))),
     settings: adminProcedure.query(() => getAdminSettings()),
     updateSettings: adminProcedure.input(z.object({ values: z.record(z.string(), z.string().max(2000)) })).mutation(({ input, ctx }) => updateSettings(input.values, ctx.user.id).then(() => ({ success: true }))),
-    deliveryZone: adminProcedure.input(z.object({ id: z.number().int().positive().optional(), name: z.string().trim().min(2).max(140), fee: z.number().int().nonnegative(), estimatedNote: z.string().max(240).optional(), isActive: z.boolean().default(true) })).mutation(({ input }) => upsertDeliveryZone(input).then(() => ({ success: true }))),
+    deliveryZone: adminProcedure.input(z.object({ id: z.number().int().positive().optional(), name: z.string().trim().min(2).max(140), fee: z.number().int().nonnegative(), estimatedNote: z.string().max(240).optional(), minimumOrder: z.number().int().nonnegative().optional(), isActive: z.boolean().default(true) })).mutation(({ input }) => upsertDeliveryZone(input).then(() => ({ success: true }))),
   }),
 });
 
