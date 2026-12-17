@@ -691,6 +691,18 @@ export async function getBestSellers() {
 }
 
 
+/** First `perCategory` active, in-stock products of every category, for the home page strips. */
+export async function getCategoryShowcase(perCategory = 3) {
+  const db = await getDb();
+  if (!db) return [];
+  const cats = await db.select().from(categories).where(eq(categories.isActive, true)).orderBy(asc(categories.sortOrder), asc(categories.id));
+  return Promise.all(cats.map(async category => {
+    const rows = await db.select({ product: products, category: categories }).from(products).leftJoin(categories, eq(products.categoryId, categories.id))
+      .where(and(eq(products.status, "active"), eq(products.categoryId, category.id), gte(products.quantityInStock, 1))).orderBy(asc(products.id)).limit(perCategory);
+    return { category, items: await withImages(db, rows) };
+  }));
+}
+
 /** One calculation for the cart, the delivery estimator and the order itself. */
 export async function quoteOrder(input: { items: Array<{ productId: number; quantity: number }>; deliveryZoneId?: number; couponCode?: string }) {
   const db = await getDb();
