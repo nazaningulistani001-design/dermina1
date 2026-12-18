@@ -349,3 +349,12 @@ export const consultationRequests = mysqlTable("consultation_requests", {
   requestStatus: mysqlEnum("requestStatus", ["new", "contacted", "closed"]).default("new").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, table => ({ statusIdx: index("consultation_status_idx").on(table.requestStatus) }));
+
+export const orderNotifications = mysqlTable("order_notifications", {
+  id: int("id").autoincrement().primaryKey(),
+  orderNumber: varchar("orderNumber", { length: 64 }).notNull(),
+  channel: varchar("channel", { length: 20 }).notNull(),
+  notifyStatus: mysqlEnum("notifyStatus", ["sent", "failed", "skipped"]).notNull(),
+  detail: varchar("detail", { length: 120 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => ({ orderIdx: index("order_notifications_order_idx").on(table.orderNumber) }));

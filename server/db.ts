@@ -352,7 +352,7 @@ export async function createOrder(input: CreateOrderInput) {
       await tx.insert(inventoryMovements).values({ productId: item.product.id, quantityChange: -item.quantity, reason: "Order placed", reference: orderNumber });
     }
     await tx.insert(payments).values({ orderId: createdOrder.id, method: input.paymentMethod, status: "unpaid", amount: 0 });
-    return { orderNumber, total: subtotal - discount + deliveryFee, deliveryFee, accessToken };
+    return { orderNumber, total: subtotal - discount + deliveryFee, deliveryFee, accessToken, isNew: true as const };
   });
   try {
     return await run();

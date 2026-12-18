@@ -4,6 +4,7 @@ import { COOKIE_NAME, PASSWORD_SESSION_COOKIE } from "@shared/const";
 import { getPasswordSessionCookieOptions, getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { createCoupon, listCoupons, setCouponActive } from "./coupons";
+import { notifyNewOrder, listOrderNotifications } from "./notify";
 import { createConsultation, listConsultations, setConsultationStatus } from "./consultations";
 import { addReview, deleteReview, demoStatus, listAllReviews, listPublishedReviews, removeDemo, seedDemo, setReviewStatus } from "./demo";
 import { PAGE_SLUGS, createContactMessage, getFaq, getPage, listContactMessages, listEditableContent, markMessagesRead, saveFaq, savePage, type PageSlug } from "./content";
@@ -194,7 +195,12 @@ export const appRouter = router({
       const throttle = consumeRateLimit(`checkout:${getRequestAddress(ctx.req)}`, 10, 60_000);
       if (!throttle.allowed) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "تعداد تلاش‌ها زیاد است. چند لحظه بعد دوباره امتحان کنید." });
       try {
-        return await createOrder(input);
+        const result = await createOrder(input);
+        const { isNew, ...publicResult } = result as typeof result & { isNew?: true };
+        if (isNew) {
+          await notifyNewOrder({ orderNumber: publicResult.orderNumber, total: publicResult.total, itemCount: input.items.reduce((sum, item) => sum + item.quantity, 0) });
+        }
+        return publicResult;
       } catch (error) {
         throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "ثبت سفارش ممکن نشد." });
       }
@@ -261,6 +267,7 @@ export const appRouter = router({
     })).mutation(async ({ input, ctx }) => { try { await createCoupon(input, ctx.user.id); } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message.includes("Duplicate") ? "این کد قبلاً ساخته شده است." : error.message : "ثبت کد ممکن نشد." }); } return { success: true } as const; }),
     setCouponActive: adminProcedure.input(z.object({ id: z.number().int().positive(), isActive: z.boolean() })).mutation(async ({ input, ctx }) => { await setCouponActive(input.id, input.isActive, ctx.user.id); return { success: true } as const; }),
     consultations: adminProcedure.query(() => listConsultations()),
+    orderNotifications: adminProcedure.query(async () => ({ configured: Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim() && process.env.TELEGRAM_CHAT_ID?.trim()), items: await listOrderNotifications() })),
     setConsultationStatus: adminProcedure.input(z.object({ id: z.number().int().positive(), status: z.enum(["new", "contacted", "closed"]) })).mutation(async ({ input, ctx }) => { await setConsultationStatus(input.id, input.status, ctx.user.id); return { success: true } as const; }),
     demoStatus: adminProcedure.query(() => demoStatus()),
     demoSeed: adminProcedure.mutation(({ ctx }) => seedDemo(ctx.user.id)),

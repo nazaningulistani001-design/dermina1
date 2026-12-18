@@ -5,9 +5,11 @@ const EMPTY = { code: "", discountType: "percent" as "percent" | "fixed", discou
 const num = (value: string) => (value.trim() ? Number(value) : null);
 const date = (value: string) => (value ? new Date(value) : null);
 
+const NOTICE_LABEL: Record<string, string> = { sent: "ارسال شد", failed: "ناموفق", skipped: "ارسال نشد (تنظیم نشده)" };
 export default function PromoPanel() {
   const coupons = trpc.admin.coupons.useQuery();
   const consultations = trpc.admin.consultations.useQuery();
+  const notices = trpc.admin.orderNotifications.useQuery();
   const [form, setForm] = useState(EMPTY);
   const [message, setMessage] = useState("");
   const create = trpc.admin.createCoupon.useMutation({ onSuccess: () => { setForm(EMPTY); setMessage("کد ساخته شد و غیرفعال است؛ پس از بررسی آن را فعال کنید."); coupons.refetch(); }, onError: e => setMessage(e.message) });
@@ -38,5 +40,8 @@ export default function PromoPanel() {
       {(coupons.data ?? []).length === 0 ? <p>هنوز کدی ساخته نشده است.</p> : <ul className="review-admin-list">{(coupons.data ?? []).map((c: any) => <li key={c.id}><span dir="ltr"><b>{c.code}</b></span><span>{c.discountType === "percent" ? `${c.discountValue}٪` : `${c.discountValue} افغانی`} · استفاده: {c.usedCount}{c.usageLimit ? `/${c.usageLimit}` : ""} · {c.isActive ? "فعال" : "غیرفعال"}</span><button onClick={() => toggle.mutate({ id: c.id, isActive: !c.isActive })}>{c.isActive ? "غیرفعال کن" : "فعال کن"}</button></li>)}</ul>}</section>
     <section className="admin-card"><h2>درخواست‌های مشاورهٔ دکتر</h2><p>این اطلاعات فقط با رضایت مشتری ثبت شده و فقط برای مدیر قابل دیدن است.</p>
       {(consultations.data ?? []).length === 0 ? <p>درخواستی ثبت نشده است.</p> : <ul className="review-admin-list">{(consultations.data ?? []).map((r: any) => <li key={r.id}><span><b>{r.name}</b> · <span dir="ltr">{r.whatsapp}</span> · {r.subject}{r.message ? ` — ${r.message}` : ""}</span><select value={r.requestStatus} onChange={e => status.mutate({ id: r.id, status: e.target.value as any })}><option value="new">جدید</option><option value="contacted">پاسخ داده شد</option><option value="closed">بسته</option></select></li>)}</ul>}</section>
+    <section className="admin-card"><h2>اعلان سفارش به تلگرام</h2>
+      <p>{notices.data?.configured ? "اعلان تلگرام تنظیم شده است." : "اعلان تلگرام هنوز تنظیم نشده است. متغیرهای TELEGRAM_BOT_TOKEN و TELEGRAM_CHAT_ID را در نتلیفای بگذارید."} پیام فقط شمارهٔ سفارش، مبلغ و تعداد اقلام را دارد.</p>
+      {(notices.data?.items ?? []).length === 0 ? <p>هنوز اعلانی ثبت نشده است.</p> : <ul className="review-admin-list">{(notices.data?.items ?? []).map((n: any) => <li key={n.id}><span dir="ltr"><b>{n.orderNumber}</b></span><span>{NOTICE_LABEL[n.notifyStatus] ?? n.notifyStatus}{n.notifyStatus === "failed" ? ` (${n.detail})` : ""}</span></li>)}</ul>}</section>
   </div>;
 }
